@@ -7,6 +7,7 @@
  * - Declares shell-version including 51 (upstream EGO v8 stops at 50)
  * - Disconnects menu signal and cleans temp QR files on disable
  * - On GNOME 51+, prefers the Shell-native QrCode widget when available
+ * - Shares a chosen file over HTTP on the LAN and puts the download URL in the QR
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,7 +18,9 @@
  */
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import St from 'gi://St';
+import Soup from 'gi://Soup?version=3.0';
 
 import {
   Extension,
@@ -32,9 +35,158 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import QRCode from './vendor/qrcode.js';
 
 const QR_SIZE = 256;
+const MAX_SHARE_BYTES = 200 * 1024 * 1024;
+const SKIP_IFACE = /^(docker|br-|veth|virbr|tailscale|tun|wg|zt|cni|flannel)/;
+const WIFI_IFACE = /^(wl|wlan|wlo|wlp)/;
+const ETHER_IFACE = /^(en|eth|em|eno|ens|enp)/;
 
 function shellMajorVersion() {
   return Number.parseInt(Config.PACKAGE_VERSION, 10);
+}
+
+function isPrivateLanIPv4(ip) {
+  if (ip.startsWith('192.168.') || ip.startsWith('10.'))
+    return true;
+
+  const parts = ip.split('.').map(part => Number.parseInt(part, 10));
+  return parts.length === 4 && parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31;
+}
+
+function getLanIPv4() {
+  const proc = Gio.Subprocess.new(
+    ['ip', '-4', '-o', 'addr', 'show', 'scope', 'global'],
+    Gio.SubprocessFlags.STDOUT_PIPE,
+  );
+  const [, stdout] = proc.communicate_utf8(null, null);
+  if (!proc.get_successful() || !stdout)
+    return null;
+
+  const candidates = [];
+  for (const line of stdout.split('\n')) {
+    const match = line.match(/^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/);
+    if (!match)
+      continue;
+
+    const iface = match[1];
+    const ip = match[2];
+    if (SKIP_IFACE.test(iface) || ip.startsWith('127.') || ip.startsWith('169.254.'))
+      continue;
+    if (ip.startsWith('100.')) {
+      const second = Number.parseInt(ip.split('.')[1], 10);
+      if (second >= 64 && second <= 127)
+        continue;
+    }
+
+    let rank = 3;
+    if (WIFI_IFACE.test(iface))
+      rank = 0;
+    else if (ETHER_IFACE.test(iface))
+      rank = 1;
+    else if (isPrivateLanIPv4(ip))
+      rank = 2;
+
+    candidates.push({iface, ip, rank});
+  }
+
+  candidates.sort((a, b) => a.rank - b.rank);
+  return candidates[0]?.ip ?? null;
+}
+
+function randomToken() {
+  return GLib.uuid_string_random().replaceAll('-', '').slice(0, 16);
+}
+
+function encodeFilename(name) {
+  return encodeURIComponent(name).replaceAll("'", '%27');
+}
+
+function unpackPortalValue(value) {
+  if (value && typeof value.deepUnpack === 'function')
+    return value.deepUnpack();
+  return value;
+}
+
+function pickFileWithPortal() {
+  return new Promise((resolve, reject) => {
+    const token = `clipqr_${randomToken()}`;
+    const unique = Gio.DBus.session.get_unique_name() ?? '';
+    const sender = unique.startsWith(':')
+      ? unique.slice(1).replaceAll('.', '_')
+      : unique.replaceAll('.', '_');
+    const predictedPath = `/org/freedesktop/portal/desktop/request/${sender}/${token}`;
+    const subscriptions = [];
+    let settled = false;
+
+    const finish = (result, error) => {
+      if (settled)
+        return;
+      settled = true;
+      for (const id of subscriptions)
+        Gio.DBus.session.signal_unsubscribe(id);
+      subscriptions.length = 0;
+      if (error)
+        reject(error);
+      else
+        resolve(result);
+    };
+
+    const onResponse = (_conn, _sender, _path, _iface, _signal, parameters) => {
+      const [response, results] = parameters.deepUnpack();
+      if (response !== 0) {
+        finish(null);
+        return;
+      }
+
+      const unpacked = unpackPortalValue(results) ?? {};
+      const uris = unpackPortalValue(unpacked.uris) ?? [];
+      finish(uris[0] ? Gio.File.new_for_uri(uris[0]) : null);
+    };
+
+    const subscribeHandle = path => {
+      subscriptions.push(Gio.DBus.session.signal_subscribe(
+        'org.freedesktop.portal.Desktop',
+        'org.freedesktop.portal.Request',
+        'Response',
+        path,
+        null,
+        Gio.DBusSignalFlags.NONE,
+        onResponse,
+      ));
+    };
+
+    subscribeHandle(predictedPath);
+
+    Gio.DBus.session.call(
+      'org.freedesktop.portal.Desktop',
+      '/org/freedesktop/portal/desktop',
+      'org.freedesktop.portal.FileChooser',
+      'OpenFile',
+      new GLib.Variant('(ssa{sv})', [
+        '',
+        _('Share a file'),
+        {
+          handle_token: GLib.Variant.new('s', token),
+          modal: GLib.Variant.new('b', true),
+          multiple: GLib.Variant.new('b', false),
+          accept_label: GLib.Variant.new('s', _('Share')),
+        },
+      ]),
+      GLib.VariantType.new('(o)'),
+      Gio.DBusCallFlags.NONE,
+      -1,
+      null,
+      (conn, res) => {
+        try {
+          const reply = conn.call_finish(res);
+          const [returnedPath] = reply.deepUnpack();
+          if (returnedPath && returnedPath !== predictedPath)
+            subscribeHandle(returnedPath);
+        } catch (error) {
+          finish(null, error);
+        }
+      },
+    );
+  });
 }
 
 const Indicator = GObject.registerClass(
@@ -47,6 +199,8 @@ const Indicator = GObject.registerClass(
       this._shellQrProbe = null;
       this._tempFile = null;
       this._nativeQr = null;
+      this._pickingFile = false;
+      this._share = null;
 
       const icon = new St.Icon({
         style_class: 'system-status-icon',
@@ -56,11 +210,36 @@ const Indicator = GObject.registerClass(
       );
       this.add_child(icon);
 
+      this._shareItem = new PopupMenu.PopupMenuItem(_('Share a file…'));
+      this._shareItem.connect('activate', () => {
+        this._onShareFile();
+      });
+      this.menu.addMenuItem(this._shareItem);
+      this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
       this._qrHost = new St.BoxLayout({
         style_class: 'clipqr-host',
         visible: false,
       });
       this.menu.box.add_child(this._qrHost);
+
+      this._urlItem = new PopupMenu.PopupMenuItem('', {
+        can_focus: false,
+        hover: false,
+        activate: false,
+      });
+      this._urlItem.label.clutter_text.line_wrap = true;
+      this._urlItem.visible = false;
+      this.menu.addMenuItem(this._urlItem);
+
+      this._statusItem = new PopupMenu.PopupMenuItem('', {
+        can_focus: false,
+        hover: false,
+        activate: false,
+      });
+      this._statusItem.label.clutter_text.line_wrap = true;
+      this._statusItem.visible = false;
+      this.menu.addMenuItem(this._statusItem);
 
       this._emptyItem = new PopupMenu.PopupMenuItem(_('The clipboard is empty.'), {
         can_focus: false,
@@ -127,18 +306,74 @@ const Indicator = GObject.registerClass(
       }
     }
 
+    _setStatus(text) {
+      this._statusItem.label.text = text ?? '';
+      this._statusItem.visible = Boolean(text);
+    }
+
+    _setUrl(text) {
+      this._urlItem.label.text = text ?? '';
+      this._urlItem.visible = Boolean(text);
+    }
+
     _resetViews() {
       this._qrHost.visible = false;
       this._emptyItem.visible = false;
       this._tooBigItem.visible = false;
       this._clearNativeQr();
       this._qrHost.set_style('');
+      this._setUrl('');
+      this._setStatus('');
+    }
+
+    _stopShare() {
+      if (!this._share)
+        return;
+
+      try {
+        this._share.server.disconnect();
+      } catch (error) {
+        console.debug('ClipQR: share server stop failed:', error);
+      }
+      this._share = null;
+    }
+
+    _showQrText(text) {
+      this._probeShellQrCode().then(ShellQrCode => {
+        if (!this.menu.isOpen)
+          return;
+
+        if (ShellQrCode)
+          this._showNativeQr(text, ShellQrCode);
+        else
+          this._showVendorQr(text);
+      });
+    }
+
+    _showShareView() {
+      if (!this._share)
+        return;
+
+      this._resetViews();
+      this._clearTempFile();
+      this._setStatus(this._share.filename);
+      this._setUrl(this._share.url);
+      this._showQrText(this._share.url);
     }
 
     _onMenuOpenChanged(open) {
       if (!open) {
+        if (this._pickingFile)
+          return;
+
+        this._stopShare();
         this._clearTempFile();
         this._clearNativeQr();
+        return;
+      }
+
+      if (this._share) {
+        this._showShareView();
         return;
       }
 
@@ -146,7 +381,7 @@ const Indicator = GObject.registerClass(
       this._clearTempFile();
 
       St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_clipboard, text) => {
-        if (!this.menu.isOpen)
+        if (!this.menu.isOpen || this._share)
           return;
 
         if (!text) {
@@ -154,16 +389,175 @@ const Indicator = GObject.registerClass(
           return;
         }
 
-        this._probeShellQrCode().then(ShellQrCode => {
-          if (!this.menu.isOpen)
-            return;
-
-          if (ShellQrCode)
-            this._showNativeQr(text, ShellQrCode);
-          else
-            this._showVendorQr(text);
-        });
+        this._showQrText(text);
       });
+    }
+
+    _onShareFile() {
+      if (this._pickingFile)
+        return;
+
+      this._pickingFile = true;
+      pickFileWithPortal()
+        .then(file => {
+          this._pickingFile = false;
+          if (!file) {
+            if (!this.menu.isOpen)
+              this.menu.open();
+            return;
+          }
+          return this._startShare(file);
+        })
+        .catch(error => {
+          this._pickingFile = false;
+          console.warn('ClipQR: file chooser failed:', error);
+          if (!this.menu.isOpen)
+            this.menu.open();
+          this._resetViews();
+          this._setStatus(_('Could not open the file chooser.'));
+        });
+    }
+
+    async _startShare(file) {
+      this._stopShare();
+
+      let info;
+      try {
+        info = file.query_info(
+          'standard::type,standard::size,standard::display-name,standard::content-type',
+          Gio.FileQueryInfoFlags.NONE,
+          null,
+        );
+      } catch (error) {
+        console.warn('ClipQR: could not read file info:', error);
+        if (!this.menu.isOpen)
+          this.menu.open();
+        this._resetViews();
+        this._setStatus(_('Could not read the selected file.'));
+        return;
+      }
+
+      if (info.get_file_type() !== Gio.FileType.REGULAR) {
+        if (!this.menu.isOpen)
+          this.menu.open();
+        this._resetViews();
+        this._setStatus(_('Choose a regular file to share.'));
+        return;
+      }
+
+      const size = info.get_size();
+      if (size > MAX_SHARE_BYTES) {
+        if (!this.menu.isOpen)
+          this.menu.open();
+        this._resetViews();
+        this._setStatus(_('That file is too large to share (200 MB limit).'));
+        return;
+      }
+
+      const ip = getLanIPv4();
+      if (!ip) {
+        if (!this.menu.isOpen)
+          this.menu.open();
+        this._resetViews();
+        this._setStatus(_('No local Wi-Fi or LAN IPv4 address was found.'));
+        return;
+      }
+
+      const filename = info.get_display_name() || 'download';
+      const mime = info.get_content_type() || 'application/octet-stream';
+      const token = randomToken();
+      const requestPath = `/${token}`;
+
+      const server = new Soup.Server();
+      server.add_handler('/', (_server, msg, path) => {
+        this._handleShareRequest(msg, path);
+      });
+
+      try {
+        const inet = Gio.InetAddress.new_from_string(ip);
+        const addr = Gio.InetSocketAddress.new(inet, 0);
+        server.listen(addr, 0);
+      } catch (error) {
+        console.warn('ClipQR: could not start share server:', error);
+        try {
+          server.disconnect();
+        } catch (_e) {
+          // ignore
+        }
+        if (!this.menu.isOpen)
+          this.menu.open();
+        this._resetViews();
+        this._setStatus(_('Could not start the local file server.'));
+        return;
+      }
+
+      const uris = server.get_uris();
+      const port = uris[0]?.get_port();
+      for (const uri of uris)
+        uri.unref?.();
+
+      if (!port) {
+        server.disconnect();
+        if (!this.menu.isOpen)
+          this.menu.open();
+        this._resetViews();
+        this._setStatus(_('Could not start the local file server.'));
+        return;
+      }
+
+      const url = `http://${ip}:${port}${requestPath}`;
+      this._share = {
+        server,
+        file,
+        filename,
+        mime,
+        size,
+        requestPath,
+        url,
+      };
+
+      if (!this.menu.isOpen)
+        this.menu.open();
+      else
+        this._showShareView();
+    }
+
+    _handleShareRequest(msg, path) {
+      const share = this._share;
+      const method = msg.get_method();
+      if (method !== 'GET' && method !== 'HEAD') {
+        msg.set_status(Soup.Status.METHOD_NOT_ALLOWED, null);
+        return;
+      }
+
+      if (!share || path !== share.requestPath) {
+        msg.set_status(Soup.Status.NOT_FOUND, null);
+        return;
+      }
+
+      const headers = msg.get_response_headers();
+      const dispositionType = share.mime === 'application/pdf' ? 'inline' : 'attachment';
+      headers.set_content_type(share.mime, null);
+      headers.append(
+        'Content-Disposition',
+        `${dispositionType}; filename="${share.filename.replaceAll('"', '')}"; filename*=UTF-8''${encodeFilename(share.filename)}`,
+      );
+      headers.append('Cache-Control', 'no-store');
+
+      if (method === 'HEAD') {
+        headers.set_content_length(share.size);
+        msg.set_status(Soup.Status.OK, null);
+        return;
+      }
+
+      try {
+        const [bytes] = share.file.load_bytes(null);
+        msg.get_response_body().append_bytes(bytes);
+        msg.set_status(Soup.Status.OK, null);
+      } catch (error) {
+        console.warn('ClipQR: failed to read shared file:', error);
+        msg.set_status(Soup.Status.INTERNAL_SERVER_ERROR, null);
+      }
     }
 
     _showNativeQr(text, ShellQrCode) {
@@ -227,6 +621,7 @@ const Indicator = GObject.registerClass(
         this.menu.disconnect(this._openStateId);
         this._openStateId = 0;
       }
+      this._stopShare();
       this._clearTempFile();
       this._clearNativeQr();
       super.destroy();
