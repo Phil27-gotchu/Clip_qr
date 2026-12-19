@@ -1,16 +1,8 @@
 {
   "name": "ClipQR",
   "uuid": "clipqr@drien.com",
-  "description": "Shows a QR code for the current clipboard text so you can open a link on your phone. Fedora/GNOME 45–51 adapted build based on https://github.com/drien/gnome-shell-extension-clipqr",
-  "url": "https://github.com/drien/gnome-shell-extension-clipqr",
+  "description": "Shows a QR code for the current clipboard text so you can open a link on your phone.",
+  "url": "https://github.com/Phil27-gotchu/clip_qr",
   "version": 9,
-  "shell-version": [
-    "45",
-    "46",
-    "47",
-    "48",
-    "49",
-    "50",
-    "51"
-  ]
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"]
 }
