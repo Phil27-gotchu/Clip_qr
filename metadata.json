@@ -3,6 +3,6 @@
   "uuid": "clipqr@phil27-gotchu",
   "description": "Shows a QR code for the current clipboard text, or a same-Wi-Fi download link for a chosen file.",
   "url": "https://github.com/Phil27-gotchu/clip_qr",
-  "version": 11,
+  "version": 10,
   "shell-version": ["45", "46", "47", "48", "49", "50", "51"]
 }

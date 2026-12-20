@@ -7,8 +7,7 @@
  * - Declares shell-version including 51 (upstream EGO v8 stops at 50)
  * - Disconnects menu signal and cleans temp QR files on disable
  * - On GNOME 51+, prefers the Shell-native QrCode widget when available
- * - Shares a chosen file over HTTP on the LAN and puts the share URL in the QR
- * - Opening that URL shows a small download page; the Download button fetches the original file
+ * - Shares a chosen file over HTTP on the LAN and puts the download URL in the QR
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -99,97 +98,6 @@ function randomToken() {
 
 function encodeFilename(name) {
   return encodeURIComponent(name).replaceAll("'", '%27');
-}
-
-function escapeHtml(text) {
-  return String(text)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
-function formatByteSize(bytes) {
-  const size = Number(bytes) || 0;
-  if (size < 1024)
-    return `${size} B`;
-  if (size < 1024 * 1024) {
-    const kb = size / 1024;
-    return `${kb.toFixed(kb < 10 ? 1 : 0)} KB`;
-  }
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function isDownloadRequest(query) {
-  return Boolean(query && Object.prototype.hasOwnProperty.call(query, 'download'));
-}
-
-function buildSharePageHtml(filename, size) {
-  const safeName = escapeHtml(filename);
-  const safeSize = escapeHtml(formatByteSize(size));
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Download ${safeName}</title>
-<style>
-  :root { color-scheme: light; }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: #f3f4f6;
-    color: #111827;
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  }
-  main {
-    width: min(22rem, calc(100% - 2rem));
-    background: #fff;
-    border-radius: 14px;
-    padding: 1.35rem 1.4rem 1.45rem;
-    box-shadow: 0 10px 30px rgba(17, 24, 39, 0.08);
-  }
-  h1 {
-    margin: 0 0 0.45rem;
-    font-size: 1.05rem;
-    font-weight: 650;
-  }
-  .name {
-    margin: 0;
-    word-break: break-word;
-  }
-  .meta {
-    margin: 0.3rem 0 1.15rem;
-    color: #6b7280;
-    font-size: 0.9rem;
-  }
-  a.download {
-    display: inline-block;
-    background: #2563eb;
-    color: #fff;
-    text-decoration: none;
-    border-radius: 8px;
-    padding: 0.55rem 1.05rem;
-    font-weight: 600;
-    font-size: 0.95rem;
-  }
-</style>
-</head>
-<body>
-<main>
-  <h1>Shared file</h1>
-  <p class="name">${safeName}</p>
-  <p class="meta">${safeSize}</p>
-  <a class="download" href="?download=1" download="${safeName}">Download</a>
-</main>
-</body>
-</html>
-`;
 }
 
 function unpackPortalValue(value) {
@@ -561,8 +469,8 @@ const Indicator = GObject.registerClass(
       const requestPath = `/${token}`;
 
       const server = new Soup.Server();
-      server.add_handler('/', (_server, msg, path, query) => {
-        this._handleShareRequest(msg, path, query);
+      server.add_handler('/', (_server, msg, path) => {
+        this._handleShareRequest(msg, path);
       });
 
       try {
@@ -614,7 +522,7 @@ const Indicator = GObject.registerClass(
         this._showShareView();
     }
 
-    _handleShareRequest(msg, path, query) {
+    _handleShareRequest(msg, path) {
       const share = this._share;
       const method = msg.get_method();
       if (method !== 'GET' && method !== 'HEAD') {
@@ -627,31 +535,12 @@ const Indicator = GObject.registerClass(
         return;
       }
 
-      if (isDownloadRequest(query))
-        this._serveSharedFile(msg, share, method);
-      else
-        this._serveSharePage(msg, share, method);
-    }
-
-    _serveSharePage(msg, share, method) {
-      const html = buildSharePageHtml(share.filename, share.size);
-      const bytes = new TextEncoder().encode(html);
       const headers = msg.get_response_headers();
-      headers.set_content_type('text/html', null);
-      headers.append('Cache-Control', 'no-store');
-      headers.set_content_length(bytes.length);
-
-      if (method !== 'HEAD')
-        msg.get_response_body().append(bytes);
-      msg.set_status(Soup.Status.OK, null);
-    }
-
-    _serveSharedFile(msg, share, method) {
-      const headers = msg.get_response_headers();
+      const dispositionType = share.mime === 'application/pdf' ? 'inline' : 'attachment';
       headers.set_content_type(share.mime, null);
       headers.append(
         'Content-Disposition',
-        `attachment; filename="${share.filename.replaceAll('"', '')}"; filename*=UTF-8''${encodeFilename(share.filename)}`,
+        `${dispositionType}; filename="${share.filename.replaceAll('"', '')}"; filename*=UTF-8''${encodeFilename(share.filename)}`,
       );
       headers.append('Cache-Control', 'no-store');
 

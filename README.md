@@ -40,6 +40,5 @@ Share a file:
 
 1. Click the QR icon in the top bar.
 2. Choose **Share a file…** and pick a file (PDF is the usual case).
-3. Scan the QR code with a phone on the same Wi-Fi. The share URL is also shown under the code.
-4. Open that same link on the other machine. The page shows the file name and a **Download** button for the original file.
-5. Close the popup to stop sharing. The server also stops if the extension is disabled.
+3. Scan the QR code with a phone on the same Wi-Fi. The download URL is also shown under the code.
+4. Close the popup to stop sharing. The server also stops if the extension is disabled.
