@@ -3,6 +3,7 @@
 ClipQR shows a QR code of the current clipboard text so you can open a link on your phone. Copy a single file the same way, and ClipQR makes a QR for that file.
 
 This is based on the original ClipQR extension from https://github.com/drien/gnome-shell-extension-clipqr. It was downloaded from that repository and adapted so it works on Fedora with GNOME Shell 51, and it supports GNOME Shell 45–51.
+<img width="1919" height="1129" alt="Pasted image" src="https://github.com/user-attachments/assets/d9ab510f-1a98-40f5-ae3f-49b7b999c900" />
 
 Repository: https://github.com/Phil27-gotchu/clip_qr
 
