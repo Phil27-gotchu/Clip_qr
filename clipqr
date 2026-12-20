@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Standalone ClipQR: terminal QR for clipboard text, or LAN file share.
 
-Does not use GNOME Shell. Needs Python 3. Clipboard access uses wl-paste,
-xclip, or xsel when those tools are installed.
+Does not use GNOME Shell. Needs Python 3. On Linux, clipboard access uses
+wl-paste, xclip, or xsel when those tools are installed. On macOS it uses
+pbpaste and osascript. On Windows it uses PowerShell Get-Clipboard.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import mimetypes
 import os
 import re
@@ -572,6 +574,19 @@ def is_private_lan(ip: str) -> bool:
     return first == 172 and 16 <= second <= 31
 
 
+def _usable_lan_ip(ip: str) -> bool:
+    if not ip or ip.startswith("127.") or ip.startswith("169.254."):
+        return False
+    if ip.startswith("100."):
+        try:
+            second = int(ip.split(".")[1])
+        except (IndexError, ValueError):
+            return True
+        if 64 <= second <= 127:
+            return False
+    return True
+
+
 def lan_ipv4() -> str | None:
     candidates: list[tuple[int, str]] = []
     if shutil.which("ip"):
@@ -588,12 +603,8 @@ def lan_ipv4() -> str | None:
             if not match:
                 continue
             iface, ip = match.group(1), match.group(2)
-            if SKIP_IFACE.search(iface) or ip.startswith("127.") or ip.startswith("169.254."):
+            if SKIP_IFACE.search(iface) or not _usable_lan_ip(ip):
                 continue
-            if ip.startswith("100."):
-                second = int(ip.split(".")[1])
-                if 64 <= second <= 127:
-                    continue
             rank = 3
             if WIFI_IFACE.search(iface):
                 rank = 0
@@ -611,17 +622,153 @@ def lan_ipv4() -> str | None:
         sock.connect(("1.1.1.1", 80))
         ip = sock.getsockname()[0]
         sock.close()
-        if ip and not ip.startswith("127."):
+        if _usable_lan_ip(ip):
             return ip
+    except OSError:
+        pass
+
+    try:
+        hostname = socket.gethostname()
+        for info in socket.getaddrinfo(hostname, None, socket.AF_INET, socket.SOCK_STREAM):
+            ip = info[4][0]
+            if _usable_lan_ip(ip) and is_private_lan(ip):
+                return ip
     except OSError:
         pass
     return None
 
 
-def run_capture(cmd: list[str]) -> str | None:
+def run_capture(cmd: list[str], stdin: bytes | None = None) -> str | None:
     try:
         proc = subprocess.run(
             cmd,
+            check=False,
+            input=stdin,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.decode("utf-8", "replace")
+
+
+def powershell_exe() -> str | None:
+    for name in ("powershell.exe", "powershell", "pwsh.exe", "pwsh"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def run_powershell(script: str) -> str | None:
+    exe = powershell_exe()
+    if not exe:
+        return None
+    wrapped = (
+        "$ErrorActionPreference = 'Stop'; "
+        "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; "
+        "$OutputEncoding = [Console]::OutputEncoding; "
+        + script
+    )
+    return run_capture(
+        [
+            exe,
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            wrapped,
+        ]
+    )
+
+
+MACOS_FILE_JXA = r"""
+function run() {
+  ObjC.import("AppKit");
+  var pasteboard = $.NSPasteboard.generalPasteboard;
+  var paths = [];
+  function addPath(p) {
+    if (!p) return;
+    p = String(p);
+    if (p && paths.indexOf(p) < 0) paths.push(p);
+  }
+  try {
+    var urls = pasteboard.readObjectsForClassesOptions($.NSArray.arrayWithObject($.NSURL), null);
+    if (urls && urls.count) {
+      for (var i = 0; i < urls.count; i++) {
+        var url = urls.objectAtIndex(i);
+        if (url && url.isFileURL) addPath(ObjC.unwrap(url.path));
+      }
+    }
+  } catch (e) {}
+  if (!paths.length) {
+    try {
+      var names = pasteboard.propertyListForType("NSFilenamesPboardType");
+      if (names && names.count) {
+        for (var j = 0; j < names.count; j++) addPath(ObjC.unwrap(names.objectAtIndex(j)));
+      }
+    } catch (e2) {}
+  }
+  if (!paths.length) {
+    try {
+      var fileUrl = pasteboard.stringForType("public.file-url");
+      if (fileUrl) {
+        fileUrl = String(ObjC.unwrap(fileUrl));
+        if (fileUrl.indexOf("file:") === 0) {
+          var nsurl = $.NSURL.URLWithString(fileUrl);
+          if (nsurl && nsurl.isFileURL) addPath(ObjC.unwrap(nsurl.path));
+        }
+      }
+    } catch (e3) {}
+  }
+  return paths.join("\n");
+}
+"""
+
+
+def macos_clipboard_files() -> list[Path]:
+    if not shutil.which("osascript"):
+        return []
+    out = run_capture(["osascript", "-l", "JavaScript", "-e", MACOS_FILE_JXA])
+    paths: list[Path] = []
+    if out:
+        for line in out.splitlines():
+            line = line.strip()
+            if line:
+                paths.append(Path(line))
+        if paths:
+            return paths
+    out = run_capture(
+        [
+            "osascript",
+            "-e",
+            "try",
+            "-e",
+            "POSIX path of (the clipboard as «class furl»)",
+            "-e",
+            "on error",
+            "-e",
+            'return ""',
+            "-e",
+            "end try",
+        ]
+    )
+    if out:
+        line = out.strip()
+        if line:
+            return [Path(line)]
+    return []
+
+
+def macos_clipboard_text() -> str | None:
+    if not shutil.which("pbpaste"):
+        return None
+    try:
+        proc = subprocess.run(
+            ["pbpaste"],
             check=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -631,6 +778,49 @@ def run_capture(cmd: list[str]) -> str | None:
     if proc.returncode != 0:
         return None
     return proc.stdout.decode("utf-8", "replace")
+
+
+def windows_clipboard_files() -> list[Path]:
+    out = run_powershell(
+        "try { "
+        "$items = @(Get-Clipboard -Format FileDropList -ErrorAction Stop); "
+        "foreach ($item in $items) { "
+        "if ($null -eq $item) { continue } "
+        "if ($item -is [System.IO.FileSystemInfo]) { $item.FullName } "
+        "else { [string]$item } "
+        "} "
+        "} catch { }"
+    )
+    if not out:
+        return []
+    paths = []
+    for line in out.splitlines():
+        line = line.strip().strip('"')
+        if line:
+            paths.append(Path(line))
+    return paths
+
+
+def windows_clipboard_text() -> str | None:
+    if not powershell_exe():
+        return None
+    out = run_powershell(
+        "try { "
+        "$text = Get-Clipboard -Raw -ErrorAction Stop; "
+        "if ($null -eq $text) { $text = '' }; "
+        "$bytes = [System.Text.Encoding]::UTF8.GetBytes([string]$text); "
+        "[Convert]::ToBase64String($bytes) "
+        "} catch { 'CLIPQRNOTEXT' }"
+    )
+    if out is None:
+        return None
+    token = "".join(out.split())
+    if not token or token == "CLIPQRNOTEXT":
+        return ""
+    try:
+        return base64.b64decode(token).decode("utf-8", "replace")
+    except Exception:
+        return out
 
 
 def clipboard_types() -> list[str]:
@@ -704,10 +894,59 @@ def uri_to_path(uri: str) -> Path:
     parsed = urlparse(uri)
     if parsed.scheme != "file":
         raise ClipQRError(f"Unsupported clipboard URI: {uri}")
-    return Path(unquote(parsed.path))
+    path = unquote(parsed.path)
+    if os.name == "nt":
+        if parsed.netloc and parsed.netloc not in ("", "localhost"):
+            return Path(f"//{parsed.netloc}{path}")
+        if path.startswith("/") and len(path) >= 3 and path[2] == ":":
+            path = path[1:]
+    return Path(path)
+
+
+def text_or_file_from_clipboard_text(text: str) -> tuple[str, Path | str]:
+    trimmed = text.strip()
+    if trimmed.startswith("file:") and "\n" not in trimmed:
+        return "file", uri_to_path(trimmed)
+    if not text:
+        raise ClipQRError("The clipboard is empty.")
+    return "text", text
+
+
+def payload_from_copied_files(paths: list[Path]) -> tuple[str, Path] | None:
+    if len(paths) > 1:
+        raise ClipQRError("Copy a single file to make a QR code.")
+    if len(paths) == 1:
+        return "file", paths[0]
+    return None
 
 
 def clipboard_payload() -> tuple[str, Path | str]:
+    if sys.platform == "darwin":
+        files = macos_clipboard_files()
+        file_payload = payload_from_copied_files(files)
+        if file_payload:
+            return file_payload
+        text = macos_clipboard_text()
+        if text is None:
+            raise ClipQRError(
+                "Could not read the clipboard. macOS needs the built-in pbpaste "
+                "command, or pass text/file arguments."
+            )
+        return text_or_file_from_clipboard_text(text)
+
+    if sys.platform == "win32":
+        files = windows_clipboard_files()
+        file_payload = payload_from_copied_files(files)
+        if file_payload:
+            return file_payload
+        text = windows_clipboard_text()
+        if text is None:
+            raise ClipQRError(
+                "Could not read the clipboard. Windows needs PowerShell "
+                "Get-Clipboard, or pass text/file arguments."
+            )
+        return text_or_file_from_clipboard_text(text)
+
     types = clipboard_types()
     for mime in ("x-special/gnome-copied-files", "text/uri-list"):
         if types and mime not in types:
@@ -728,12 +967,7 @@ def clipboard_payload() -> tuple[str, Path | str]:
             "or xclip/xsel on X11, or pass text/file arguments."
         )
     text = raw.decode("utf-8", "replace")
-    trimmed = text.strip()
-    if trimmed.startswith("file:") and "\n" not in trimmed:
-        return "file", uri_to_path(trimmed)
-    if not text:
-        raise ClipQRError("The clipboard is empty.")
-    return "text", text
+    return text_or_file_from_clipboard_text(text)
 
 
 def validate_share_file(path: Path) -> tuple[Path, int, str]:
@@ -851,12 +1085,27 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def configure_stdio() -> None:
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+            ctypes.windll.kernel32.SetConsoleCP(65001)
+        except Exception:
+            pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+        except Exception:
+            try:
+                stream.reconfigure(line_buffering=True)
+            except Exception:
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
-    try:
-        sys.stdout.reconfigure(line_buffering=True)
-        sys.stderr.reconfigure(line_buffering=True)
-    except Exception:
-        pass
+    configure_stdio()
     args = parse_args(sys.argv[1:] if argv is None else argv)
     try:
         if args.file:

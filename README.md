@@ -7,7 +7,7 @@ This is based on the original ClipQR extension from https://github.com/drien/gno
 
 Repository: https://github.com/Phil27-gotchu/clip_qr
 
-On GNOME, use the Shell extension. On other Linux desktops, use the standalone `clipqr` command. Both paths need the phone and this computer on the same Wi-Fi or LAN when sharing a file.
+On GNOME, use the Shell extension. On other Linux desktops, Windows, and macOS, use the standalone `clipqr` command. The GNOME Shell extension runs only on GNOME. File sharing needs the phone and this computer on the same Wi-Fi or LAN.
 
 Any regular file under 200 MB can be shared. Multiple files and folders are rejected.
 
@@ -146,10 +146,117 @@ python3 ./clipqr --file ~/document.pdf
 
 `clipqr` reads the X11 clipboard with `xclip -selection clipboard`. If `xclip` is missing, `xsel` can still read clipboard text, but not a copied file.
 
+## Windows
+
+Use the standalone `clipqr` command in PowerShell or Windows Terminal. The GNOME Shell extension does not run on Windows.
+
+### Requirements
+
+- Python 3. Install it from https://www.python.org/downloads/ or with `winget install Python.Python.3.13`. During setup, enable **Add python.exe to PATH**.
+- Windows PowerShell, which Windows 10 and Windows 11 already include. Clipboard access uses the built-in `Get-Clipboard` command. Do not install extra clipboard packages.
+- Windows Terminal is recommended so the QR block characters display correctly. The older Command Prompt window often cannot draw them.
+
+Confirm Python and PowerShell:
+
+```powershell
+python --version
+powershell -NoProfile -Command "Get-Command Get-Clipboard"
+```
+
+If `python` is not found, try `py -3 --version`.
+
+### Run
+
+Open PowerShell, go to this repository, and run:
+
+```powershell
+python .\clipqr
+python .\clipqr --text "https://example.com"
+python .\clipqr "https://example.com"
+python .\clipqr --file .\document.pdf
+python .\clipqr .\document.pdf
+```
+
+If `python` is not on PATH:
+
+```powershell
+py -3 .\clipqr
+```
+
+`python .\clipqr` with no arguments reads the clipboard. If Explorer copied one file, ClipQR shares that file. Otherwise it makes a QR of the clipboard text.
+
+To copy a file, select it in File Explorer and press Ctrl+C. Then run `python .\clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link serves the file directly, with no download button.
+
+If Windows Firewall asks about Python, allow access on private networks so the phone can download the file.
+
+You can also copy `clipqr` to a folder on PATH and run `python clipqr`.
+
+If clipboard reading fails, pass the text or file yourself:
+
+```powershell
+python .\clipqr --text "hello from Windows"
+python .\clipqr --file $HOME\document.pdf
+```
+
+## macOS
+
+Use the standalone `clipqr` command in Terminal. The GNOME Shell extension does not run on macOS.
+
+### Requirements
+
+- Python 3. Recent macOS versions include `python3`. You can also install it from https://www.python.org/downloads/ or with Homebrew: `brew install python`.
+- Clipboard text uses the built-in `pbpaste` command.
+- A copied file uses the built-in `osascript` pasteboard tools.
+
+Confirm the tools:
+
+```bash
+python3 --version
+which pbpaste osascript
+```
+
+### Run
+
+Open Terminal, go to this repository, and run:
+
+```bash
+python3 ./clipqr
+python3 ./clipqr --text "https://example.com"
+python3 ./clipqr "https://example.com"
+python3 ./clipqr --file ./document.pdf
+python3 ./clipqr ./document.pdf
+```
+
+`python3 ./clipqr` with no arguments reads the clipboard. If Finder copied one file, ClipQR shares that file. Otherwise it makes a QR of the clipboard text.
+
+To copy a file, select it in Finder and press Command-C. Then run `python3 ./clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link serves the file directly, with no download button.
+
+If macOS asks whether Terminal or Python can accept incoming connections, allow it so the phone can download the file.
+
+You can also copy `clipqr` onto your `PATH`:
+
+```bash
+install -m 755 ./clipqr /usr/local/bin/clipqr
+clipqr
+clipqr --file ~/document.pdf
+```
+
+On Apple Silicon with Homebrew, `/opt/homebrew/bin` is the usual PATH folder instead of `/usr/local/bin`.
+
+If clipboard reading fails, pass the text or file yourself:
+
+```bash
+python3 ./clipqr --text "hello from Mac"
+python3 ./clipqr --file ~/document.pdf
+```
+
 ### Limits
 
 - Wayland clipboard access needs `wl-paste` and a session with `WAYLAND_DISPLAY` set. Some compositors restrict clipboard tools.
 - X11 clipboard access needs `xclip` or `xsel`.
+- Windows clipboard access uses PowerShell `Get-Clipboard`. Copied files from Explorer need `Get-Clipboard -Format FileDropList`, which Windows 10 and later provide.
+- macOS clipboard text uses `pbpaste`. Copied files use `osascript` to read the pasteboard.
 - File sharing only works on the same Wi-Fi or LAN. A firewall that blocks the temporary TCP port will stop the download.
-- The terminal QR needs a UTF-8 terminal with a font that can draw block characters.
+- The terminal QR needs a UTF-8 terminal with a font that can draw block characters. On Windows, use Windows Terminal.
 - Very long clipboard text may be too large for a QR code. Pass a shorter string, or share a file instead.
+- Copying more than one file, or copying a folder, does not make a file QR. The 200 MB file size limit still applies.
