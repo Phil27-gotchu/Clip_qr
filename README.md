@@ -54,15 +54,15 @@ You can also choose **Share a file…** to pick a file instead of copying it. Cl
 
 ## Other Linux desktops
 
-The `clipqr` command does not need GNOME Shell. It prints a QR in the terminal.
+Use the standalone `clipqr` command on KDE, XFCE, Arch, Hyprland, Sway, and other non-GNOME desktops. It does not need GNOME Shell. It prints a QR in the terminal.
 
 ### Requirements
 
 - Python 3, which Fedora, Debian, Ubuntu, Arch, and most other distros already include
-- For clipboard use on Wayland: `wl-clipboard`, which provides `wl-paste`
-- For clipboard use on X11: `xclip` (preferred) or `xsel`
+- For clipboard use on Wayland, including Hyprland and Sway: `wl-clipboard`, which provides `wl-paste`
+- For clipboard use on X11: `xclip`
 
-`xsel` can read clipboard text. Copied files on X11 work best with `xclip`.
+`xsel` can also read clipboard text on X11. Copied files on X11 need `xclip`.
 
 You can skip the clipboard tools if you pass text or a file path on the command line.
 
@@ -78,10 +78,20 @@ Debian/Ubuntu:
 sudo apt install python3 wl-clipboard xclip
 ```
 
-Arch:
+Arch, including Arch with Hyprland:
 
 ```bash
 sudo pacman -S python wl-clipboard xclip
+```
+
+Hyprland is a Wayland compositor, so install `wl-clipboard`. `xclip` is only needed if you also run an X11 session.
+
+Confirm the tools:
+
+```bash
+python3 --version
+wl-paste --version    # Wayland, including Hyprland
+xclip -version        # X11
 ```
 
 ### Run
@@ -109,6 +119,31 @@ install -m 755 ./clipqr ~/.local/bin/clipqr
 clipqr
 clipqr --file ~/document.pdf
 ```
+
+### Wayland, including Hyprland
+
+1. Install `wl-clipboard`.
+2. Copy text, or copy one regular file under 200 MB.
+3. Open a terminal and run `python3 ./clipqr` or `clipqr`.
+4. Scan the terminal QR with a phone.
+
+On Hyprland, run that command in a terminal such as kitty or Alacritty. Clipboard access uses `wl-paste` and needs `WAYLAND_DISPLAY` set, which a normal Hyprland session already has.
+
+If clipboard reading fails, pass the text or file yourself:
+
+```bash
+python3 ./clipqr --text "hello from Hyprland"
+python3 ./clipqr --file ~/document.pdf
+```
+
+### X11
+
+1. Install `xclip`.
+2. Copy text, or copy one regular file under 200 MB.
+3. Open a terminal and run `python3 ./clipqr` or `clipqr`.
+4. Scan the terminal QR with a phone.
+
+`clipqr` reads the X11 clipboard with `xclip -selection clipboard`. If `xclip` is missing, `xsel` can still read clipboard text, but not a copied file.
 
 ### Limits
 
