@@ -7,7 +7,7 @@
  * - Declares shell-version including 51 (upstream EGO v8 stops at 50)
  * - Disconnects menu signal and cleans temp QR files on disable
  * - On GNOME 51+, prefers the Shell-native QrCode widget when available
- * - Shares a chosen file over HTTP on the LAN and puts the download URL in the QR
+ * - Shares a copied or chosen file over HTTP on the LAN and puts the download URL in the QR
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -98,6 +98,85 @@ function randomToken() {
 
 function encodeFilename(name) {
   return encodeURIComponent(name).replaceAll("'", '%27');
+}
+
+function clipboardBytesToText(bytes) {
+  if (!bytes)
+    return '';
+  if (typeof bytes.get_dataAsString === 'function') {
+    try {
+      return bytes.get_dataAsString() ?? '';
+    } catch (_error) {
+      // Fall through to raw bytes.
+    }
+  }
+  const data = typeof bytes.toArray === 'function' ? bytes.toArray() : bytes;
+  return new TextDecoder().decode(data);
+}
+
+function parseClipboardFileUris(mime, text) {
+  const lines = String(text ?? '')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => line && !line.startsWith('#'));
+  if (!lines.length)
+    return [];
+
+  let uris = lines;
+  if (mime === 'x-special/gnome-copied-files' && (lines[0] === 'copy' || lines[0] === 'cut'))
+    uris = lines.slice(1);
+
+  return uris.filter(uri => uri.startsWith('file:'));
+}
+
+function readClipboardContent(mime) {
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = bytes => {
+      if (settled)
+        return;
+      settled = true;
+      resolve(bytes ?? null);
+    };
+
+    try {
+      St.Clipboard.get_default().get_content(
+        St.ClipboardType.CLIPBOARD,
+        mime,
+        (_clipboard, bytes) => finish(bytes),
+      );
+    } catch (_error) {
+      finish(null);
+      return;
+    }
+
+    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
+      finish(null);
+      return GLib.SOURCE_REMOVE;
+    });
+  });
+}
+
+async function readCopiedFileUris() {
+  const clipboard = St.Clipboard.get_default();
+  let offered = [];
+  try {
+    offered = Array.from(clipboard.get_mimetypes(St.ClipboardType.CLIPBOARD) ?? []);
+  } catch (_error) {
+    offered = [];
+  }
+
+  const wanted = ['x-special/gnome-copied-files', 'text/uri-list']
+    .filter(mime => offered.includes(mime));
+
+  for (const mime of wanted) {
+    const bytes = await readClipboardContent(mime);
+    const uris = parseClipboardFileUris(mime, clipboardBytesToText(bytes));
+    if (uris.length)
+      return uris;
+  }
+
+  return [];
 }
 
 function unpackPortalValue(value) {
@@ -379,10 +458,34 @@ const Indicator = GObject.registerClass(
 
       this._resetViews();
       this._clearTempFile();
+      this._showClipboardQr();
+    }
+
+    async _showClipboardQr() {
+      const uris = await readCopiedFileUris();
+      if (!this.menu.isOpen || this._share)
+        return;
+
+      if (uris.length === 1) {
+        await this._startShare(Gio.File.new_for_uri(uris[0]));
+        return;
+      }
+
+      if (uris.length > 1) {
+        this._resetViews();
+        this._setStatus(_('Copy a single file to make a QR code.'));
+        return;
+      }
 
       St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_clipboard, text) => {
         if (!this.menu.isOpen || this._share)
           return;
+
+        const trimmed = text?.trim() ?? '';
+        if (trimmed.startsWith('file:') && !trimmed.includes('\n')) {
+          this._startShare(Gio.File.new_for_uri(trimmed));
+          return;
+        }
 
         if (!text) {
           this._emptyItem.visible = true;

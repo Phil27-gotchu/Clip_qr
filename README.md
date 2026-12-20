@@ -1,6 +1,6 @@
 # ClipQR
 
-ClipQR shows a QR code of the current clipboard text so you can open a link on your phone. You can also choose a file, such as a PDF, and share it on the same Wi-Fi with a QR download link.
+ClipQR shows a QR code of the current clipboard text so you can open a link on your phone. Copy a file the same way, and ClipQR makes a same-Wi-Fi download QR for that file.
 
 This is based on the original ClipQR extension from https://github.com/drien/gnome-shell-extension-clipqr. It was downloaded from that repository and adapted so it works on Fedora with GNOME Shell 51, and it supports GNOME Shell 45–51.
 
@@ -32,13 +32,8 @@ On Wayland, log out and back in so the top-bar icon appears.
 
 Clipboard QR:
 
-1. Copy some text.
+1. Copy some text, or copy a single file.
 2. Click the QR icon in the top bar.
-3. Scan the code with a phone.
+3. Scan the code with a phone. For a copied file, the phone opens the download link on the same Wi-Fi.
 
-Share a file:
-
-1. Click the QR icon in the top bar.
-2. Choose **Share a file…** and pick a file (PDF is the usual case).
-3. Scan the QR code with a phone on the same Wi-Fi. The download URL is also shown under the code.
-4. Close the popup to stop sharing. The server also stops if the extension is disabled.
+You can also choose **Share a file…** if you want to pick a file instead of copying it. Close the popup to stop sharing. The server also stops if the extension is disabled.
