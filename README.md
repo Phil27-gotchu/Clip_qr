@@ -6,13 +6,17 @@ This is based on the original ClipQR extension from https://github.com/drien/gno
 
 Repository: https://github.com/Phil27-gotchu/clip_qr
 
-## Requirements
-
-GNOME Shell 45–51 (recent Fedora). File sharing needs the phone and this computer on the same Wi-Fi or LAN. A firewall that blocks inbound high TCP ports will stop the phone from downloading the file.
+On GNOME, use the Shell extension. On other Linux desktops, use the standalone `clipqr` command. Both paths need the phone and this computer on the same Wi-Fi or LAN when sharing a file.
 
 Any regular file under 200 MB can be shared. Multiple files and folders are rejected.
 
-## Install
+## GNOME Shell extension
+
+### Requirements
+
+GNOME Shell 45–51 (recent Fedora). A firewall that blocks inbound high TCP ports will stop the phone from downloading the file.
+
+### Install
 
 Install from a zip:
 
@@ -30,7 +34,7 @@ gnome-extensions enable clipqr@phil27-gotchu
 
 On Wayland, log out and back in so the top-bar icon appears.
 
-## Usage
+### Usage
 
 Clipboard text:
 
@@ -47,3 +51,69 @@ Copy a file:
 Copying more than one file, or copying a folder, does not make a file QR.
 
 You can also choose **Share a file…** to pick a file instead of copying it. Close the popup to stop sharing. The server also stops if the extension is disabled.
+
+## Other Linux desktops
+
+The `clipqr` command does not need GNOME Shell. It prints a QR in the terminal.
+
+### Requirements
+
+- Python 3, which Fedora, Debian, Ubuntu, Arch, and most other distros already include
+- For clipboard use on Wayland: `wl-clipboard`, which provides `wl-paste`
+- For clipboard use on X11: `xclip` (preferred) or `xsel`
+
+`xsel` can read clipboard text. Copied files on X11 work best with `xclip`.
+
+You can skip the clipboard tools if you pass text or a file path on the command line.
+
+Fedora:
+
+```bash
+sudo dnf install python3 wl-clipboard xclip
+```
+
+Debian/Ubuntu:
+
+```bash
+sudo apt install python3 wl-clipboard xclip
+```
+
+Arch:
+
+```bash
+sudo pacman -S python wl-clipboard xclip
+```
+
+### Run
+
+From this repository:
+
+```bash
+python3 ./clipqr
+python3 ./clipqr --text "https://example.com"
+python3 ./clipqr "https://example.com"
+python3 ./clipqr --file ./document.pdf
+python3 ./clipqr ./document.pdf
+```
+
+`python3 ./clipqr` with no arguments reads the clipboard. If the clipboard holds one copied file, it shares that file. Otherwise it makes a QR of the clipboard text.
+
+If the argument is an existing file path, `clipqr` shares that file. Otherwise it treats the argument as text.
+
+To share a file, leave the command running. Scan the terminal QR from a phone on the same Wi-Fi. The printed link serves the file directly, with no download button. Press Ctrl+C to stop.
+
+You can also copy `clipqr` onto your `PATH`:
+
+```bash
+install -m 755 ./clipqr ~/.local/bin/clipqr
+clipqr
+clipqr --file ~/document.pdf
+```
+
+### Limits
+
+- Wayland clipboard access needs `wl-paste` and a session with `WAYLAND_DISPLAY` set. Some compositors restrict clipboard tools.
+- X11 clipboard access needs `xclip` or `xsel`.
+- File sharing only works on the same Wi-Fi or LAN. A firewall that blocks the temporary TCP port will stop the download.
+- The terminal QR needs a UTF-8 terminal with a font that can draw block characters.
+- Very long clipboard text may be too large for a QR code. Pass a shorter string, or share a file instead.

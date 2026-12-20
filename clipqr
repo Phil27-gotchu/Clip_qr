@@ -1,0 +1,885 @@
+#!/usr/bin/env python3
+"""Standalone ClipQR: terminal QR for clipboard text, or LAN file share.
+
+Does not use GNOME Shell. Needs Python 3. Clipboard access uses wl-paste,
+xclip, or xsel when those tools are installed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import mimetypes
+import os
+import re
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+MAX_SHARE_BYTES = 200 * 1024 * 1024
+CHUNK_SIZE = 64 * 1024
+SKIP_IFACE = re.compile(r"^(docker|br-|veth|virbr|tailscale|tun|wg|zt|cni|flannel)")
+WIFI_IFACE = re.compile(r"^(wl|wlan|wlo|wlp)")
+ETHER_IFACE = re.compile(r"^(en|eth|em|eno|ens|enp)")
+
+# QR tables and encoder adapted from the MIT-licensed QRCode for JavaScript
+# library by Kazuhiko Arase, already bundled in vendor/qrcode.js.
+
+
+class ClipQRError(Exception):
+    pass
+
+
+def _utf8_bytes(text: str) -> bytes:
+    return text.encode("utf-8")
+
+
+# --- QR encoder -----------------------------------------------------------
+
+MODE_8BIT = 1 << 2
+ECL_M = 0
+
+PATTERN_POSITION_TABLE = [
+    [],
+    [6, 18],
+    [6, 22],
+    [6, 26],
+    [6, 30],
+    [6, 34],
+    [6, 22, 38],
+    [6, 24, 42],
+    [6, 26, 46],
+    [6, 28, 50],
+    [6, 30, 54],
+    [6, 32, 58],
+    [6, 34, 62],
+    [6, 26, 46, 66],
+    [6, 26, 48, 70],
+    [6, 26, 50, 74],
+    [6, 30, 54, 78],
+    [6, 30, 56, 82],
+    [6, 30, 58, 86],
+    [6, 34, 62, 90],
+    [6, 28, 50, 72, 94],
+    [6, 26, 50, 74, 98],
+    [6, 30, 54, 78, 102],
+    [6, 28, 54, 80, 106],
+    [6, 32, 58, 84, 110],
+    [6, 30, 58, 86, 114],
+    [6, 34, 62, 90, 118],
+    [6, 26, 50, 74, 98, 122],
+    [6, 30, 54, 78, 102, 126],
+    [6, 26, 52, 78, 104, 130],
+    [6, 30, 56, 82, 108, 134],
+    [6, 34, 60, 86, 112, 138],
+    [6, 30, 58, 86, 114, 142],
+    [6, 34, 62, 90, 118, 146],
+    [6, 30, 54, 78, 102, 126, 150],
+    [6, 24, 50, 76, 102, 128, 154],
+    [6, 28, 54, 80, 106, 132, 158],
+    [6, 32, 58, 84, 110, 136, 162],
+    [6, 26, 54, 82, 110, 138, 166],
+    [6, 30, 58, 86, 114, 142, 170],
+]
+
+# Byte-mode capacity at ECC M, versions 1-40.
+BYTE_CAPACITY_M = [
+    14, 26, 42, 62, 84, 106, 122, 152, 180, 213,
+    251, 287, 331, 362, 412, 450, 504, 560, 624, 666,
+    711, 779, 857, 911, 997, 1059, 1125, 1190, 1264, 1370,
+    1452, 1538, 1628, 1722, 1809, 1911, 1989, 2099, 2213, 2331,
+]
+
+RS_BLOCK_TABLE_M = [
+    [1, 26, 16],
+    [1, 44, 28],
+    [1, 70, 44],
+    [2, 50, 32],
+    [2, 67, 43],
+    [4, 43, 27],
+    [4, 49, 31],
+    [2, 60, 38, 2, 61, 39],
+    [3, 58, 36, 2, 59, 37],
+    [4, 69, 43, 1, 70, 44],
+    [1, 80, 50, 4, 81, 51],
+    [6, 58, 36, 2, 59, 37],
+    [8, 59, 37, 1, 60, 38],
+    [4, 64, 40, 5, 65, 41],
+    [5, 65, 41, 5, 66, 42],
+    [7, 73, 45, 3, 74, 46],
+    [10, 74, 46, 1, 75, 47],
+    [9, 69, 43, 4, 70, 44],
+    [3, 70, 44, 11, 71, 45],
+    [3, 67, 41, 13, 68, 42],
+    [17, 68, 42],
+    [17, 74, 46],
+    [4, 75, 47, 14, 76, 48],
+    [6, 73, 45, 14, 74, 46],
+    [8, 75, 47, 13, 76, 48],
+    [19, 74, 46, 4, 75, 47],
+    [22, 73, 45, 3, 74, 46],
+    [3, 73, 45, 23, 74, 46],
+    [21, 73, 45, 7, 74, 46],
+    [19, 75, 47, 10, 76, 48],
+    [2, 74, 46, 29, 75, 47],
+    [10, 74, 46, 23, 75, 47],
+    [14, 74, 46, 21, 75, 47],
+    [14, 74, 46, 23, 75, 47],
+    [12, 75, 47, 26, 76, 48],
+    [6, 75, 47, 34, 76, 48],
+    [29, 74, 46, 14, 75, 47],
+    [13, 74, 46, 32, 75, 47],
+    [40, 75, 47, 7, 76, 48],
+    [18, 75, 47, 31, 76, 48],
+]
+
+G15 = (1 << 10) | (1 << 8) | (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1) | (1 << 0)
+G18 = (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | (1 << 0)
+G15_MASK = (1 << 14) | (1 << 12) | (1 << 10) | (1 << 4) | (1 << 1)
+
+EXP_TABLE = [0] * 256
+LOG_TABLE = [0] * 256
+for _i in range(8):
+    EXP_TABLE[_i] = 1 << _i
+for _i in range(8, 256):
+    EXP_TABLE[_i] = EXP_TABLE[_i - 4] ^ EXP_TABLE[_i - 5] ^ EXP_TABLE[_i - 6] ^ EXP_TABLE[_i - 8]
+for _i in range(255):
+    LOG_TABLE[EXP_TABLE[_i]] = _i
+
+
+def glog(n: int) -> int:
+    if n < 1:
+        raise ClipQRError(f"glog({n})")
+    return LOG_TABLE[n]
+
+
+def gexp(n: int) -> int:
+    while n < 0:
+        n += 255
+    while n >= 256:
+        n -= 255
+    return EXP_TABLE[n]
+
+
+class BitBuffer:
+    def __init__(self) -> None:
+        self.buffer: list[int] = []
+        self.length = 0
+
+    def put(self, num: int, length: int) -> None:
+        for i in range(length):
+            self.put_bit(((num >> (length - i - 1)) & 1) == 1)
+
+    def put_bit(self, bit: bool) -> None:
+        buf_index = self.length // 8
+        if len(self.buffer) <= buf_index:
+            self.buffer.append(0)
+        if bit:
+            self.buffer[buf_index] |= 0x80 >> (self.length % 8)
+        self.length += 1
+
+
+class Polynomial:
+    def __init__(self, num: list[int], shift: int) -> None:
+        offset = 0
+        while offset < len(num) and num[offset] == 0:
+            offset += 1
+        self.num = num[offset:] + [0] * shift
+
+    def get(self, index: int) -> int:
+        return self.num[index]
+
+    def __len__(self) -> int:
+        return len(self.num)
+
+    def multiply(self, other: Polynomial) -> Polynomial:
+        num = [0] * (len(self) + len(other) - 1)
+        for i in range(len(self)):
+            for j in range(len(other)):
+                num[i + j] ^= gexp(glog(self.get(i)) + glog(other.get(j)))
+        return Polynomial(num, 0)
+
+    def mod(self, other: Polynomial) -> Polynomial:
+        if len(self) - len(other) < 0:
+            return self
+        ratio = glog(self.get(0)) - glog(other.get(0))
+        num = [self.get(i) for i in range(len(self))]
+        for i in range(len(other)):
+            num[i] ^= gexp(glog(other.get(i)) + ratio)
+        return Polynomial(num, 0).mod(other)
+
+
+def bch_digit(data: int) -> int:
+    digit = 0
+    while data != 0:
+        digit += 1
+        data >>= 1
+    return digit
+
+
+def bch_type_info(data: int) -> int:
+    d = data << 10
+    while bch_digit(d) - bch_digit(G15) >= 0:
+        d ^= G15 << (bch_digit(d) - bch_digit(G15))
+    return ((data << 10) | d) ^ G15_MASK
+
+
+def bch_type_number(data: int) -> int:
+    d = data << 12
+    while bch_digit(d) - bch_digit(G18) >= 0:
+        d ^= G18 << (bch_digit(d) - bch_digit(G18))
+    return (data << 12) | d
+
+
+def mask_fn(pattern: int, i: int, j: int) -> bool:
+    if pattern == 0:
+        return (i + j) % 2 == 0
+    if pattern == 1:
+        return i % 2 == 0
+    if pattern == 2:
+        return j % 3 == 0
+    if pattern == 3:
+        return (i + j) % 3 == 0
+    if pattern == 4:
+        return ((i // 2) + (j // 3)) % 2 == 0
+    if pattern == 5:
+        return (i * j) % 2 + (i * j) % 3 == 0
+    if pattern == 6:
+        return ((i * j) % 2 + (i * j) % 3) % 2 == 0
+    if pattern == 7:
+        return ((i * j) % 3 + (i + j) % 2) % 2 == 0
+    raise ClipQRError(f"bad maskPattern:{pattern}")
+
+
+def length_bits(version: int) -> int:
+    if version < 10:
+        return 8
+    return 16
+
+
+def rs_blocks(version: int) -> list[tuple[int, int]]:
+    row = RS_BLOCK_TABLE_M[version - 1]
+    blocks = []
+    for i in range(0, len(row), 3):
+        count, total, data = row[i : i + 3]
+        blocks.extend([(total, data)] * count)
+    return blocks
+
+
+def error_poly(ec_len: int) -> Polynomial:
+    poly = Polynomial([1], 0)
+    for i in range(ec_len):
+        poly = poly.multiply(Polynomial([1, gexp(i)], 0))
+    return poly
+
+
+def encode_data(version: int, payload: bytes) -> list[int]:
+    blocks = rs_blocks(version)
+    buf = BitBuffer()
+    buf.put(MODE_8BIT, 4)
+    buf.put(len(payload), length_bits(version))
+    for byte in payload:
+        buf.put(byte, 8)
+
+    total_data = sum(data for _total, data in blocks)
+    if buf.length > total_data * 8:
+        raise ClipQRError("QR content is too long")
+    if buf.length + 4 <= total_data * 8:
+        buf.put(0, 4)
+    while buf.length % 8 != 0:
+        buf.put_bit(False)
+    pad = (0xEC, 0x11)
+    pad_i = 0
+    while buf.length < total_data * 8:
+        buf.put(pad[pad_i], 8)
+        pad_i ^= 1
+
+    offset = 0
+    dcdata: list[list[int]] = []
+    ecdata: list[list[int]] = []
+    max_dc = 0
+    max_ec = 0
+    for total, data_count in blocks:
+        ec_count = total - data_count
+        max_dc = max(max_dc, data_count)
+        max_ec = max(max_ec, ec_count)
+        dc = [buf.buffer[i + offset] & 0xFF for i in range(data_count)]
+        offset += data_count
+        rs_poly = error_poly(ec_count)
+        mod_poly = Polynomial(dc, len(rs_poly) - 1).mod(rs_poly)
+        ec = []
+        for i in range(len(rs_poly) - 1):
+            mod_index = i + len(mod_poly) - (len(rs_poly) - 1)
+            ec.append(mod_poly.get(mod_index) if mod_index >= 0 else 0)
+        dcdata.append(dc)
+        ecdata.append(ec)
+
+    data: list[int] = []
+    for i in range(max_dc):
+        for block in dcdata:
+            if i < len(block):
+                data.append(block[i])
+    for i in range(max_ec):
+        for block in ecdata:
+            if i < len(block):
+                data.append(block[i])
+    return data
+
+
+class QRMatrix:
+    def __init__(self, version: int) -> None:
+        self.version = version
+        self.size = version * 4 + 17
+        self.modules: list[list[bool | None]] = [
+            [None] * self.size for _ in range(self.size)
+        ]
+
+    def is_dark(self, row: int, col: int) -> bool:
+        return bool(self.modules[row][col])
+
+    def setup_probe(self, row: int, col: int) -> None:
+        for r in range(-1, 8):
+            if row + r <= -1 or self.size <= row + r:
+                continue
+            for c in range(-1, 8):
+                if col + c <= -1 or self.size <= col + c:
+                    continue
+                dark = (
+                    (0 <= r <= 6 and (c == 0 or c == 6))
+                    or (0 <= c <= 6 and (r == 0 or r == 6))
+                    or (2 <= r <= 4 and 2 <= c <= 4)
+                )
+                self.modules[row + r][col + c] = dark
+
+    def setup_adjust(self) -> None:
+        pos = PATTERN_POSITION_TABLE[self.version - 1]
+        for row in pos:
+            for col in pos:
+                if self.modules[row][col] is not None:
+                    continue
+                for r in range(-2, 3):
+                    for c in range(-2, 3):
+                        dark = r in (-2, 2) or c in (-2, 2) or (r == 0 and c == 0)
+                        self.modules[row + r][col + c] = dark
+
+    def setup_timing(self) -> None:
+        for r in range(8, self.size - 8):
+            if self.modules[r][6] is None:
+                self.modules[r][6] = r % 2 == 0
+        for c in range(8, self.size - 8):
+            if self.modules[6][c] is None:
+                self.modules[6][c] = c % 2 == 0
+
+    def setup_type_number(self, test: bool) -> None:
+        bits = bch_type_number(self.version)
+        for i in range(18):
+            mod = (not test) and ((bits >> i) & 1) == 1
+            self.modules[i // 3][i % 3 + self.size - 8 - 3] = mod
+        for i in range(18):
+            mod = (not test) and ((bits >> i) & 1) == 1
+            self.modules[i % 3 + self.size - 8 - 3][i // 3] = mod
+
+    def setup_type_info(self, test: bool, mask_pattern: int) -> None:
+        data = (ECL_M << 3) | mask_pattern
+        bits = bch_type_info(data)
+        for i in range(15):
+            mod = (not test) and ((bits >> i) & 1) == 1
+            if i < 6:
+                self.modules[i][8] = mod
+            elif i < 8:
+                self.modules[i + 1][8] = mod
+            else:
+                self.modules[self.size - 15 + i][8] = mod
+        for i in range(15):
+            mod = (not test) and ((bits >> i) & 1) == 1
+            if i < 8:
+                self.modules[8][self.size - i - 1] = mod
+            elif i < 9:
+                self.modules[8][15 - i - 1 + 1] = mod
+            else:
+                self.modules[8][15 - i - 1] = mod
+        self.modules[self.size - 8][8] = not test
+
+    def map_data(self, data: list[int], mask_pattern: int) -> None:
+        inc = -1
+        row = self.size - 1
+        bit_index = 7
+        byte_index = 0
+        col = self.size - 1
+        while col > 0:
+            if col == 6:
+                col -= 1
+            while True:
+                for c in range(2):
+                    if self.modules[row][col - c] is None:
+                        dark = False
+                        if byte_index < len(data):
+                            dark = ((data[byte_index] >> bit_index) & 1) == 1
+                        if mask_fn(mask_pattern, row, col - c):
+                            dark = not dark
+                        self.modules[row][col - c] = dark
+                        bit_index -= 1
+                        if bit_index == -1:
+                            byte_index += 1
+                            bit_index = 7
+                row += inc
+                if row < 0 or self.size <= row:
+                    row -= inc
+                    inc = -inc
+                    break
+            col -= 2
+
+    def lost_point(self) -> float:
+        lost = 0.0
+        for row in range(self.size):
+            for col in range(self.size):
+                same = 0
+                dark = self.is_dark(row, col)
+                for r in range(-1, 2):
+                    if row + r < 0 or self.size <= row + r:
+                        continue
+                    for c in range(-1, 2):
+                        if col + c < 0 or self.size <= col + c:
+                            continue
+                        if r == 0 and c == 0:
+                            continue
+                        if dark == self.is_dark(row + r, col + c):
+                            same += 1
+                if same > 5:
+                    lost += 3 + same - 5
+        for row in range(self.size - 1):
+            for col in range(self.size - 1):
+                count = (
+                    int(self.is_dark(row, col))
+                    + int(self.is_dark(row + 1, col))
+                    + int(self.is_dark(row, col + 1))
+                    + int(self.is_dark(row + 1, col + 1))
+                )
+                if count in (0, 4):
+                    lost += 3
+        for row in range(self.size):
+            for col in range(self.size - 6):
+                if (
+                    self.is_dark(row, col)
+                    and not self.is_dark(row, col + 1)
+                    and self.is_dark(row, col + 2)
+                    and self.is_dark(row, col + 3)
+                    and self.is_dark(row, col + 4)
+                    and not self.is_dark(row, col + 5)
+                    and self.is_dark(row, col + 6)
+                ):
+                    lost += 40
+        for col in range(self.size):
+            for row in range(self.size - 6):
+                if (
+                    self.is_dark(row, col)
+                    and not self.is_dark(row + 1, col)
+                    and self.is_dark(row + 2, col)
+                    and self.is_dark(row + 3, col)
+                    and self.is_dark(row + 4, col)
+                    and not self.is_dark(row + 5, col)
+                    and self.is_dark(row + 6, col)
+                ):
+                    lost += 40
+        dark_count = sum(1 for row in self.modules for cell in row if cell)
+        ratio = abs(100 * dark_count / self.size / self.size - 50) / 5
+        lost += ratio * 10
+        return lost
+
+    def make_impl(self, test: bool, mask_pattern: int, data: list[int]) -> None:
+        self.modules = [[None] * self.size for _ in range(self.size)]
+        self.setup_probe(0, 0)
+        self.setup_probe(self.size - 7, 0)
+        self.setup_probe(0, self.size - 7)
+        self.setup_adjust()
+        self.setup_timing()
+        self.setup_type_info(test, mask_pattern)
+        if self.version >= 7:
+            self.setup_type_number(test)
+        self.map_data(data, mask_pattern)
+
+    def make(self, data: list[int]) -> list[list[bool]]:
+        best_mask = 0
+        best_lost = None
+        for pattern in range(8):
+            self.make_impl(True, pattern, data)
+            lost = self.lost_point()
+            if best_lost is None or lost < best_lost:
+                best_lost = lost
+                best_mask = pattern
+        self.make_impl(False, best_mask, data)
+        return [[bool(cell) for cell in row] for row in self.modules]
+
+
+def qr_matrix(text: str) -> list[list[bool]]:
+    payload = _utf8_bytes(text)
+    version = None
+    for i, capacity in enumerate(BYTE_CAPACITY_M, start=1):
+        if len(payload) <= capacity:
+            version = i
+            break
+    if version is None:
+        raise ClipQRError("That text is too long to make into a QR code.")
+    data = encode_data(version, payload)
+    return QRMatrix(version).make(data)
+
+
+def render_terminal_qr(matrix: list[list[bool]], quiet: int = 2) -> str:
+    size = len(matrix)
+    padded = [
+        [False] * (size + quiet * 2)
+        for _ in range(size + quiet * 2)
+    ]
+    for r, row in enumerate(matrix):
+        for c, dark in enumerate(row):
+            padded[r + quiet][c + quiet] = dark
+
+    lines = []
+    for r in range(0, len(padded), 2):
+        chars = []
+        for c in range(len(padded[r])):
+            top = padded[r][c]
+            bot = padded[r + 1][c] if r + 1 < len(padded) else False
+            if top and bot:
+                chars.append("█")
+            elif top and not bot:
+                chars.append("▀")
+            elif not top and bot:
+                chars.append("▄")
+            else:
+                chars.append(" ")
+        lines.append("".join(chars))
+    return "\n".join(lines)
+
+
+# --- network / clipboard / share ------------------------------------------
+
+def is_private_lan(ip: str) -> bool:
+    if ip.startswith("192.168.") or ip.startswith("10."):
+        return True
+    parts = ip.split(".")
+    if len(parts) != 4:
+        return False
+    try:
+        first, second = int(parts[0]), int(parts[1])
+    except ValueError:
+        return False
+    return first == 172 and 16 <= second <= 31
+
+
+def lan_ipv4() -> str | None:
+    candidates: list[tuple[int, str]] = []
+    if shutil.which("ip"):
+        try:
+            out = subprocess.check_output(
+                ["ip", "-4", "-o", "addr", "show", "scope", "global"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            )
+        except (OSError, subprocess.CalledProcessError):
+            out = ""
+        for line in out.splitlines():
+            match = re.match(r"^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)", line)
+            if not match:
+                continue
+            iface, ip = match.group(1), match.group(2)
+            if SKIP_IFACE.search(iface) or ip.startswith("127.") or ip.startswith("169.254."):
+                continue
+            if ip.startswith("100."):
+                second = int(ip.split(".")[1])
+                if 64 <= second <= 127:
+                    continue
+            rank = 3
+            if WIFI_IFACE.search(iface):
+                rank = 0
+            elif ETHER_IFACE.search(iface):
+                rank = 1
+            elif is_private_lan(ip):
+                rank = 2
+            candidates.append((rank, ip))
+    if candidates:
+        candidates.sort()
+        return candidates[0][1]
+
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.connect(("1.1.1.1", 80))
+        ip = sock.getsockname()[0]
+        sock.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    return None
+
+
+def run_capture(cmd: list[str]) -> str | None:
+    try:
+        proc = subprocess.run(
+            cmd,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.decode("utf-8", "replace")
+
+
+def clipboard_types() -> list[str]:
+    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-paste"):
+        out = run_capture(["wl-paste", "--list-types"])
+        if out:
+            return [line.strip() for line in out.splitlines() if line.strip()]
+    return []
+
+
+def clipboard_bytes(mime: str | None = None) -> bytes | None:
+    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-paste"):
+        cmd = ["wl-paste", "--no-newline"]
+        if mime:
+            cmd.extend(["--type", mime])
+        try:
+            proc = subprocess.run(
+                cmd,
+                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            proc = None
+        if proc and proc.returncode == 0:
+            return proc.stdout
+
+    if shutil.which("xclip"):
+        cmd = ["xclip", "-selection", "clipboard", "-o"]
+        if mime:
+            cmd.extend(["-t", mime])
+        try:
+            proc = subprocess.run(
+                cmd,
+                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            proc = None
+        if proc and proc.returncode == 0:
+            return proc.stdout
+
+    if mime is None and shutil.which("xsel"):
+        try:
+            proc = subprocess.run(
+                ["xsel", "--clipboard", "--output"],
+                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            proc = None
+        if proc and proc.returncode == 0:
+            return proc.stdout
+    return None
+
+
+def parse_file_uris(mime: str, text: str) -> list[str]:
+    lines = [
+        line.strip()
+        for line in text.replace("\r\n", "\n").split("\n")
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    if mime == "x-special/gnome-copied-files" and lines and lines[0] in ("copy", "cut"):
+        lines = lines[1:]
+    return [line for line in lines if line.startswith("file:")]
+
+
+def uri_to_path(uri: str) -> Path:
+    parsed = urlparse(uri)
+    if parsed.scheme != "file":
+        raise ClipQRError(f"Unsupported clipboard URI: {uri}")
+    return Path(unquote(parsed.path))
+
+
+def clipboard_payload() -> tuple[str, Path | str]:
+    types = clipboard_types()
+    for mime in ("x-special/gnome-copied-files", "text/uri-list"):
+        if types and mime not in types:
+            continue
+        raw = clipboard_bytes(mime)
+        if not raw:
+            continue
+        uris = parse_file_uris(mime, raw.decode("utf-8", "replace"))
+        if len(uris) > 1:
+            raise ClipQRError("Copy a single file to make a QR code.")
+        if len(uris) == 1:
+            return "file", uri_to_path(uris[0])
+
+    raw = clipboard_bytes()
+    if raw is None:
+        raise ClipQRError(
+            "Could not read the clipboard. Install wl-clipboard on Wayland, "
+            "or xclip/xsel on X11, or pass text/file arguments."
+        )
+    text = raw.decode("utf-8", "replace")
+    trimmed = text.strip()
+    if trimmed.startswith("file:") and "\n" not in trimmed:
+        return "file", uri_to_path(trimmed)
+    if not text:
+        raise ClipQRError("The clipboard is empty.")
+    return "text", text
+
+
+def validate_share_file(path: Path) -> tuple[Path, int, str]:
+    path = path.expanduser().resolve()
+    if not path.exists():
+        raise ClipQRError(f"File not found: {path}")
+    if path.is_dir():
+        raise ClipQRError("Folders cannot be shared. Choose a single regular file.")
+    if not path.is_file():
+        raise ClipQRError("Choose a regular file to share.")
+    size = path.stat().st_size
+    if size > MAX_SHARE_BYTES:
+        raise ClipQRError("That file is too large to share (200 MB limit).")
+    mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return path, size, mime
+
+
+class ShareHandler(BaseHTTPRequestHandler):
+    server: "ShareServer"
+
+    def log_message(self, format: str, *args) -> None:  # noqa: A003
+        return
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._serve(body=False)
+
+    def do_GET(self) -> None:  # noqa: N802
+        self._serve(body=True)
+
+    def _serve(self, body: bool) -> None:
+        request_path = self.path.split("?", 1)[0]
+        if request_path != self.server.share_path:
+            self.send_error(404)
+            return
+        path = self.server.file_path
+        size = self.server.file_size
+        mime = self.server.file_mime
+        filename = path.name.replace('"', "")
+        disposition = "inline" if mime == "application/pdf" else "attachment"
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header(
+            "Content-Disposition",
+            f'{disposition}; filename="{filename}"',
+        )
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(size))
+        self.end_headers()
+        if not body:
+            return
+        with path.open("rb") as handle:
+            while True:
+                chunk = handle.read(CHUNK_SIZE)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+
+
+class ShareServer(ThreadingHTTPServer):
+    def __init__(self, ip: str, file_path: Path, file_size: int, file_mime: str) -> None:
+        super().__init__((ip, 0), ShareHandler)
+        self.file_path = file_path
+        self.file_size = file_size
+        self.file_mime = file_mime
+        token = secrets.token_hex(8)
+        self.share_path = f"/{token}"
+        port = self.server_address[1]
+        self.share_url = f"http://{ip}:{port}{self.share_path}"
+
+
+def print_qr(text: str) -> None:
+    print(render_terminal_qr(qr_matrix(text)), flush=True)
+    print(flush=True)
+    print(text, flush=True)
+
+
+def share_file(path: Path) -> int:
+    path, size, mime = validate_share_file(path)
+    ip = lan_ipv4()
+    if not ip:
+        raise ClipQRError("No local Wi-Fi or LAN IPv4 address was found.")
+    server = ShareServer(ip, path, size, mime)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        print(f"Sharing {path.name} ({size} bytes)", flush=True)
+        print("Scan this QR on the same Wi-Fi. The link serves the file.", flush=True)
+        print("Press Ctrl+C to stop sharing.", flush=True)
+        print(flush=True)
+        print_qr(server.share_url)
+        thread.join()
+    except KeyboardInterrupt:
+        print("\nStopped sharing.", flush=True)
+    finally:
+        server.shutdown()
+        server.server_close()
+    return 0
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="clipqr",
+        description=(
+            "Show a terminal QR for clipboard text, or share one file on the LAN. "
+            "Does not require GNOME Shell."
+        ),
+    )
+    parser.add_argument(
+        "target",
+        nargs="?",
+        help="Text to encode, or a file path to share. Defaults to the clipboard.",
+    )
+    parser.add_argument("--text", help="Encode this text instead of the clipboard.")
+    parser.add_argument("--file", help="Share this file on the local network.")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+        sys.stderr.reconfigure(line_buffering=True)
+    except Exception:
+        pass
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    try:
+        if args.file:
+            return share_file(Path(args.file))
+        if args.text is not None:
+            print_qr(args.text)
+            return 0
+        if args.target:
+            candidate = Path(args.target).expanduser()
+            if candidate.exists():
+                return share_file(candidate)
+            print_qr(args.target)
+            return 0
+
+        kind, payload = clipboard_payload()
+        if kind == "file":
+            return share_file(payload)  # type: ignore[arg-type]
+        print_qr(str(payload))
+        return 0
+    except ClipQRError as error:
+        print(f"clipqr: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
