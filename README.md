@@ -1,13 +1,13 @@
 # ClipQR
 
-ClipQR shows a QR code of the current clipboard text so you can open a link on your phone. Copy a single file the same way, and ClipQR makes a QR for that file.
+ClipQR shows a QR code of the current clipboard text so you can open a link on your phone. Copy or pick a single file, or share the Wi-Fi this device is using, and ClipQR makes a QR for that.
 
 This is based on the original ClipQR extension from https://github.com/drien/gnome-shell-extension-clipqr. It was downloaded from that repository and adapted so it works on Fedora with GNOME Shell 51, and it supports GNOME Shell 45–51.
 <img width="1919" height="1129" alt="Pasted image" src="https://github.com/user-attachments/assets/d9ab510f-1a98-40f5-ae3f-49b7b999c900" />
 
 Repository: https://github.com/Phil27-gotchu/clip_qr
 
-On GNOME, use the Shell extension. On other Linux desktops, Windows, and macOS, use the standalone `clipqr` command. The GNOME Shell extension runs only on GNOME. File sharing needs the phone and this computer on the same Wi-Fi or LAN.
+On GNOME, use the Shell extension. On other Linux desktops, Windows, and macOS, use the standalone `clipqr` command. The GNOME Shell extension runs only on GNOME. File sharing needs the phone and this computer on the same Wi-Fi or LAN. **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`).
 
 Any regular file under 200 MB can be shared. Multiple files and folders are rejected.
 
@@ -15,19 +15,19 @@ Any regular file under 200 MB can be shared. Multiple files and folders are reje
 
 ### Requirements
 
-GNOME Shell 45–51 (recent Fedora). A firewall that blocks inbound high TCP ports will stop the phone from downloading the file.
+GNOME Shell 45–51 (recent Fedora). NetworkManager (`nmcli`) is required for **Share Wi-Fi**. A firewall that blocks inbound high TCP ports will stop the phone from downloading a shared file.
 
 ### Install
 
 The extension files in this repository are `metadata.json`, `extension.js`, `resources/qr-code-symbolic.svg`, and `vendor/qrcode.js`. The UUID is `clipqr@phil27-gotchu`.
 
-If you have `clipqr@phil27-gotchu.shell-extension.zip`, install from that zip. From the folder that contains the zip:
+Install from the zip in this repository. From the folder that contains `clipqr@phil27-gotchu.shell-extension.zip`:
 
 ```bash
 gnome-extensions install --force ./clipqr@phil27-gotchu.shell-extension.zip
 ```
 
-If you cloned this repository, pack those extension files into a zip, then install it. From the repository root:
+If you cloned this repository and the zip is missing, pack the extension files, then install. From the repository root:
 
 ```bash
 gnome-extensions pack --force --extra-source=vendor --extra-source=resources .
@@ -66,7 +66,19 @@ Copy a file:
 
 Copying more than one file, or copying a folder, does not make a file QR.
 
-You can also choose **Share a file…** to pick a file instead of copying it. Close the popup to stop sharing. The server also stops if the extension is disabled.
+Share a file:
+
+1. Click the QR icon in the top bar.
+2. Choose **Share a file…** and pick one regular file under 200 MB.
+3. Scan the code with a phone on the same Wi-Fi. Close the popup to stop sharing.
+
+Share Wi-Fi:
+
+1. Connect this computer to Wi-Fi.
+2. Click the QR icon and choose **Share Wi-Fi**.
+3. Scan the code with a phone to join that network.
+
+If this device is not on Wi-Fi, or the password cannot be read, ClipQR shows a short error instead of a QR.
 
 ## Other Linux desktops
 
@@ -80,7 +92,7 @@ Use the standalone `clipqr` command on KDE, XFCE, Arch, Hyprland, Sway, and othe
 
 `xsel` can also read clipboard text on X11. Copied files on X11 need `xclip`.
 
-You can skip the clipboard tools if you pass text or a file path on the command line.
+You can skip the clipboard tools if you pass text or a file path on the command line. `clipqr --wifi` needs NetworkManager (`nmcli`), which Fedora and many other Linux desktops already include.
 
 Fedora:
 
@@ -120,6 +132,7 @@ python3 ./clipqr --text "https://example.com"
 python3 ./clipqr "https://example.com"
 python3 ./clipqr --file ./document.pdf
 python3 ./clipqr ./document.pdf
+python3 ./clipqr --wifi
 ```
 
 `python3 ./clipqr` with no arguments reads the clipboard. If the clipboard holds one copied file, it shares that file. Otherwise it makes a QR of the clipboard text.
@@ -128,12 +141,15 @@ If the argument is an existing file path, `clipqr` shares that file. Otherwise i
 
 To share a file, leave the command running. Scan the terminal QR from a phone on the same Wi-Fi. The printed link serves the file directly, with no download button. Press Ctrl+C to stop.
 
+`python3 ./clipqr --wifi` shows a QR for the Wi-Fi this device is using. If it is not on Wi-Fi, or the password cannot be read, `clipqr` prints a short error instead of a QR.
+
 You can also copy `clipqr` onto your `PATH`:
 
 ```bash
 install -m 755 ./clipqr ~/.local/bin/clipqr
 clipqr
 clipqr --file ~/document.pdf
+clipqr --wifi
 ```
 
 ### Wayland, including Hyprland
@@ -190,6 +206,7 @@ python .\clipqr --text "https://example.com"
 python .\clipqr "https://example.com"
 python .\clipqr --file .\document.pdf
 python .\clipqr .\document.pdf
+python .\clipqr --wifi
 ```
 
 If `python` is not on PATH:
@@ -199,6 +216,8 @@ py -3 .\clipqr
 ```
 
 `python .\clipqr` with no arguments reads the clipboard. If Explorer copied one file, ClipQR shares that file. Otherwise it makes a QR of the clipboard text.
+
+`python .\clipqr --wifi` needs NetworkManager (`nmcli`). Windows does not include `nmcli`, so use `--wifi` on Linux.
 
 To copy a file, select it in File Explorer and press Ctrl+C. Then run `python .\clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link serves the file directly, with no download button.
 
@@ -240,9 +259,12 @@ python3 ./clipqr --text "https://example.com"
 python3 ./clipqr "https://example.com"
 python3 ./clipqr --file ./document.pdf
 python3 ./clipqr ./document.pdf
+python3 ./clipqr --wifi
 ```
 
 `python3 ./clipqr` with no arguments reads the clipboard. If Finder copied one file, ClipQR shares that file. Otherwise it makes a QR of the clipboard text.
+
+`python3 ./clipqr --wifi` needs NetworkManager (`nmcli`). macOS does not include `nmcli`, so use `--wifi` on Linux.
 
 To copy a file, select it in Finder and press Command-C. Then run `python3 ./clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link serves the file directly, with no download button.
 
@@ -254,6 +276,7 @@ You can also copy `clipqr` onto your `PATH`:
 install -m 755 ./clipqr /usr/local/bin/clipqr
 clipqr
 clipqr --file ~/document.pdf
+clipqr --wifi
 ```
 
 On Apple Silicon with Homebrew, `/opt/homebrew/bin` is the usual PATH folder instead of `/usr/local/bin`.
@@ -275,3 +298,4 @@ python3 ./clipqr --file ~/document.pdf
 - The terminal QR needs a UTF-8 terminal with a font that can draw block characters. On Windows, use Windows Terminal.
 - Very long clipboard text may be too large for a QR code. Pass a shorter string, or share a file instead.
 - Copying more than one file, or copying a folder, does not make a file QR. The 200 MB file size limit still applies.
+- **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`). If this device is not on Wi-Fi, or the password cannot be read, ClipQR shows a short error instead of a QR.

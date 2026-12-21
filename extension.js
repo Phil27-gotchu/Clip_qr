@@ -8,6 +8,7 @@
  * - Disconnects menu signal and cleans temp QR files on disable
  * - On GNOME 51+, prefers the Shell-native QrCode widget when available
  * - Shares a copied or chosen file over HTTP on the LAN and puts the download URL in the QR
+ * - Shares the current Wi-Fi as a WIFI: QR built from NetworkManager (nmcli)
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -98,6 +99,126 @@ function randomToken() {
 
 function encodeFilename(name) {
   return encodeURIComponent(name).replaceAll("'", '%27');
+}
+
+const NMCLI = '/usr/bin/nmcli';
+
+function stripOneTrailingNewline(text) {
+  if (text.endsWith('\n'))
+    return text.slice(0, -1);
+  return text;
+}
+
+function runNmcli(args) {
+  return new Promise((resolve, reject) => {
+    let proc;
+    try {
+      proc = Gio.Subprocess.new(
+        [NMCLI, '--escape', 'no', ...args],
+        Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
+      );
+    } catch (error) {
+      reject(error);
+      return;
+    }
+
+    proc.communicate_utf8_async(null, null, (subprocess, result) => {
+      try {
+        const [, stdout] = subprocess.communicate_utf8_finish(result);
+        if (!subprocess.get_successful()) {
+          resolve(null);
+          return;
+        }
+        resolve(stdout ?? '');
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
+}
+
+function escapeWifiQrValue(value) {
+  return String(value).replace(/[\\;,:\"]/g, '\\$&');
+}
+
+function formatWifiQrValue(value) {
+  if (/^[0-9A-Fa-f]+$/.test(value))
+    return `"${value}"`;
+  return escapeWifiQrValue(value);
+}
+
+function wifiQrType(keyMgmt) {
+  const value = String(keyMgmt ?? '').trim().toLowerCase();
+  if (!value || value === 'none' || value === 'owe')
+    return 'nopass';
+  if (value === 'wep' || value.includes('wep'))
+    return 'WEP';
+  if (value.includes('psk') || value.includes('sae'))
+    return 'WPA';
+  return null;
+}
+
+async function nmcliGet(uuid, field, secrets) {
+  const args = [];
+  if (secrets)
+    args.push('--show-secrets');
+  args.push('-g', field, 'connection', 'show', uuid);
+  const stdout = await runNmcli(args);
+  if (stdout === null)
+    return null;
+  return stripOneTrailingNewline(stdout);
+}
+
+async function currentWifiQr() {
+  if (!GLib.file_test(NMCLI, GLib.FileTest.IS_EXECUTABLE))
+    throw new Error(_('Could not read the current Wi-Fi connection.'));
+
+  const active = await runNmcli(['-t', '-f', 'UUID,TYPE', 'connection', 'show', '--active']);
+  if (active === null)
+    throw new Error(_('Could not read the current Wi-Fi connection.'));
+
+  let uuid = null;
+  for (const line of active.split('\n')) {
+    if (!line)
+      continue;
+    const split = line.lastIndexOf(':');
+    if (split < 0)
+      continue;
+    if (line.slice(split + 1) === '802-11-wireless') {
+      uuid = line.slice(0, split);
+      break;
+    }
+  }
+
+  if (!uuid)
+    throw new Error(_('This device is not connected to Wi-Fi.'));
+
+  const ssid = await nmcliGet(uuid, '802-11-wireless.ssid', false);
+  if (!ssid)
+    throw new Error(_('This device is not connected to Wi-Fi.'));
+
+  const keyMgmt = await nmcliGet(uuid, '802-11-wireless-security.key-mgmt', false);
+  const type = wifiQrType(keyMgmt);
+  if (!type)
+    throw new Error(_('The Wi-Fi password could not be read.'));
+
+  const hidden = await nmcliGet(uuid, '802-11-wireless.hidden', false);
+  const hiddenField = hidden === 'yes' ? 'H:true;' : '';
+
+  if (type === 'nopass')
+    return {ssid, payload: `WIFI:T:nopass;S:${formatWifiQrValue(ssid)};${hiddenField};`};
+
+  const secretField = type === 'WEP'
+    ? '802-11-wireless-security.wep-key0'
+    : '802-11-wireless-security.psk';
+  const password = await nmcliGet(uuid, secretField, true);
+  if (!password)
+    throw new Error(_('The Wi-Fi password could not be read.'));
+
+  return {
+    ssid,
+    payload: `WIFI:T:${type};S:${formatWifiQrValue(ssid)};P:${formatWifiQrValue(password)};${hiddenField};`,
+  };
 }
 
 function clipboardBytesToText(bytes) {
@@ -280,6 +401,9 @@ const Indicator = GObject.registerClass(
       this._nativeQr = null;
       this._pickingFile = false;
       this._share = null;
+      this._wifiBusy = false;
+      this._wifi = null;
+      this._wifiFailed = '';
 
       const icon = new St.Icon({
         style_class: 'system-status-icon',
@@ -294,6 +418,12 @@ const Indicator = GObject.registerClass(
         this._onShareFile();
       });
       this.menu.addMenuItem(this._shareItem);
+
+      this._wifiItem = new PopupMenu.PopupMenuItem(_('Share Wi-Fi'));
+      this._wifiItem.connect('activate', () => {
+        this._onShareWifi();
+      });
+      this.menu.addMenuItem(this._wifiItem);
       this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
       this._qrHost = new St.BoxLayout({
@@ -440,12 +570,35 @@ const Indicator = GObject.registerClass(
       this._showQrText(this._share.url);
     }
 
+    _showWifiView() {
+      if (!this._wifi)
+        return;
+
+      this._resetViews();
+      this._clearTempFile();
+      this._setStatus(this._wifi.ssid);
+      this._showQrText(this._wifi.payload);
+    }
+
+    _showWifiError(message) {
+      this._wifi = null;
+      this._wifiFailed = message;
+      if (!this.menu.isOpen)
+        this.menu.open();
+      else {
+        this._resetViews();
+        this._setStatus(message);
+      }
+    }
+
     _onMenuOpenChanged(open) {
       if (!open) {
-        if (this._pickingFile)
+        if (this._pickingFile || this._wifiBusy)
           return;
 
         this._stopShare();
+        this._wifi = null;
+        this._wifiFailed = '';
         this._clearTempFile();
         this._clearNativeQr();
         return;
@@ -456,6 +609,20 @@ const Indicator = GObject.registerClass(
         return;
       }
 
+      if (this._wifi) {
+        this._showWifiView();
+        return;
+      }
+
+      if (this._wifiFailed) {
+        this._resetViews();
+        this._setStatus(this._wifiFailed);
+        return;
+      }
+
+      if (this._wifiBusy)
+        return;
+
       this._resetViews();
       this._clearTempFile();
       this._showClipboardQr();
@@ -463,7 +630,7 @@ const Indicator = GObject.registerClass(
 
     async _showClipboardQr() {
       const uris = await readCopiedFileUris();
-      if (!this.menu.isOpen || this._share)
+      if (!this.menu.isOpen || this._share || this._wifi || this._wifiBusy || this._wifiFailed)
         return;
 
       if (uris.length === 1) {
@@ -478,7 +645,7 @@ const Indicator = GObject.registerClass(
       }
 
       St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_clipboard, text) => {
-        if (!this.menu.isOpen || this._share)
+        if (!this.menu.isOpen || this._share || this._wifi || this._wifiBusy || this._wifiFailed)
           return;
 
         const trimmed = text?.trim() ?? '';
@@ -494,6 +661,31 @@ const Indicator = GObject.registerClass(
 
         this._showQrText(text);
       });
+    }
+
+    _onShareWifi() {
+      if (this._wifiBusy)
+        return;
+
+      this._wifiBusy = true;
+      this._wifi = null;
+      this._wifiFailed = '';
+      this._stopShare();
+      currentWifiQr()
+        .then(wifi => {
+          this._wifiBusy = false;
+          this._wifi = wifi;
+          if (!this.menu.isOpen)
+            this.menu.open();
+          else
+            this._showWifiView();
+        })
+        .catch(error => {
+          this._wifiBusy = false;
+          const message = error?.message || _('The Wi-Fi password could not be read.');
+          console.debug('ClipQR: Wi-Fi share failed');
+          this._showWifiError(message);
+        });
     }
 
     _onShareFile() {
@@ -522,6 +714,9 @@ const Indicator = GObject.registerClass(
     }
 
     async _startShare(file) {
+      if (this._wifiBusy || this._wifi || this._wifiFailed)
+        return;
+
       this._stopShare();
 
       let info;

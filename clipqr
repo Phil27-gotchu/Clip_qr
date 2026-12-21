@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Standalone ClipQR: terminal QR for clipboard text, or LAN file share.
+"""Standalone ClipQR: terminal QR for clipboard text, LAN file share, or Wi-Fi.
 
 Does not use GNOME Shell. Needs Python 3. On Linux, clipboard access uses
 wl-paste, xclip, or xsel when those tools are installed. On macOS it uses
@@ -1038,10 +1038,110 @@ class ShareServer(ThreadingHTTPServer):
         self.share_url = f"http://{ip}:{port}{self.share_path}"
 
 
-def print_qr(text: str) -> None:
+def print_qr(text: str, caption: str | None = None) -> None:
     print(render_terminal_qr(qr_matrix(text)), flush=True)
     print(flush=True)
-    print(text, flush=True)
+    print(text if caption is None else caption, flush=True)
+
+
+WIFI_QR_ESCAPE = re.compile(r'([\\;,:"])')
+
+
+def escape_wifi_qr_value(value: str) -> str:
+    return WIFI_QR_ESCAPE.sub(r"\\\1", value)
+
+
+def format_wifi_qr_value(value: str) -> str:
+    if re.fullmatch(r"[0-9A-Fa-f]+", value):
+        return f'"{value}"'
+    return escape_wifi_qr_value(value)
+
+
+def wifi_qr_type(key_mgmt: str) -> str | None:
+    value = (key_mgmt or "").strip().lower()
+    if not value or value in ("none", "owe"):
+        return "nopass"
+    if value == "wep" or "wep" in value:
+        return "WEP"
+    if "psk" in value or "sae" in value:
+        return "WPA"
+    return None
+
+
+def nmcli_output(args: list[str]) -> str | None:
+    if not shutil.which("nmcli"):
+        return None
+    return run_capture(["nmcli", "--escape", "no", *args])
+
+
+def nmcli_get(uuid: str, field: str, secrets: bool = False) -> str | None:
+    args: list[str] = []
+    if secrets:
+        args.append("--show-secrets")
+    args.extend(["-g", field, "connection", "show", uuid])
+    out = nmcli_output(args)
+    if out is None:
+        return None
+    if out.endswith("\n"):
+        out = out[:-1]
+    return out
+
+
+def current_wifi_qr() -> tuple[str, str]:
+    if not shutil.which("nmcli"):
+        raise ClipQRError("Wi-Fi details need NetworkManager (nmcli).")
+
+    active = nmcli_output(["-t", "-f", "UUID,TYPE", "connection", "show", "--active"])
+    if active is None:
+        raise ClipQRError("Could not read the current Wi-Fi connection.")
+
+    uuid = None
+    for line in active.splitlines():
+        if ":" not in line:
+            continue
+        conn_uuid, conn_type = line.rsplit(":", 1)
+        if conn_type == "802-11-wireless":
+            uuid = conn_uuid
+            break
+    if not uuid:
+        raise ClipQRError("This device is not connected to Wi-Fi.")
+
+    ssid = nmcli_get(uuid, "802-11-wireless.ssid")
+    if not ssid:
+        raise ClipQRError("This device is not connected to Wi-Fi.")
+
+    key_mgmt = nmcli_get(uuid, "802-11-wireless-security.key-mgmt") or ""
+    qr_type = wifi_qr_type(key_mgmt)
+    if not qr_type:
+        raise ClipQRError("The Wi-Fi password could not be read.")
+
+    hidden = nmcli_get(uuid, "802-11-wireless.hidden") == "yes"
+    hidden_field = "H:true;" if hidden else ""
+
+    if qr_type == "nopass":
+        payload = f"WIFI:T:nopass;S:{format_wifi_qr_value(ssid)};{hidden_field};"
+        return ssid, payload
+
+    secret_field = (
+        "802-11-wireless-security.wep-key0"
+        if qr_type == "WEP"
+        else "802-11-wireless-security.psk"
+    )
+    password = nmcli_get(uuid, secret_field, secrets=True)
+    if not password:
+        raise ClipQRError("The Wi-Fi password could not be read.")
+
+    payload = (
+        f"WIFI:T:{qr_type};S:{format_wifi_qr_value(ssid)};"
+        f"P:{format_wifi_qr_value(password)};{hidden_field};"
+    )
+    return ssid, payload
+
+
+def show_wifi_qr() -> int:
+    ssid, payload = current_wifi_qr()
+    print_qr(payload, caption=f"Wi-Fi: {ssid}")
+    return 0
 
 
 def share_file(path: Path) -> int:
@@ -1071,8 +1171,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="clipqr",
         description=(
-            "Show a terminal QR for clipboard text, or share one file on the LAN. "
-            "Does not require GNOME Shell."
+            "Show a terminal QR for clipboard text, share one file on the LAN, "
+            "or share the current Wi-Fi. Does not require GNOME Shell."
         ),
     )
     parser.add_argument(
@@ -1082,6 +1182,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("--text", help="Encode this text instead of the clipboard.")
     parser.add_argument("--file", help="Share this file on the local network.")
+    parser.add_argument(
+        "--wifi",
+        action="store_true",
+        help="Show a QR for the Wi-Fi this device is connected to.",
+    )
     return parser.parse_args(argv)
 
 
@@ -1108,6 +1213,10 @@ def main(argv: list[str] | None = None) -> int:
     configure_stdio()
     args = parse_args(sys.argv[1:] if argv is None else argv)
     try:
+        if args.wifi:
+            if args.file or args.text is not None or args.target:
+                raise ClipQRError("Use --wifi by itself.")
+            return show_wifi_qr()
         if args.file:
             return share_file(Path(args.file))
         if args.text is not None:
