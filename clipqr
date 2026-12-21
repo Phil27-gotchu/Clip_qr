@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Standalone ClipQR: terminal QR for clipboard text, LAN file share, or Wi-Fi.
+"""Standalone ClipQR: terminal QR for clipboard text, file sharing, or Wi-Fi.
 
 Does not use GNOME Shell. Needs Python 3. On Linux, clipboard access uses
 wl-paste, xclip, or xsel when those tools are installed. On macOS it uses
@@ -10,20 +10,27 @@ from __future__ import annotations
 
 import argparse
 import base64
+import json
 import mimetypes
 import os
 import re
 import secrets
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import threading
+import time
+import unicodedata
+from http.client import HTTPException, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from typing import BinaryIO, Iterator
+from urllib.parse import unquote, urlparse, urlsplit
 
 MAX_SHARE_BYTES = 200 * 1024 * 1024
+MAX_ONLINE_BYTES = 2_000_000_000
 CHUNK_SIZE = 64 * 1024
 SKIP_IFACE = re.compile(r"^(docker|br-|veth|virbr|tailscale|tun|wg|zt|cni|flannel)")
 WIFI_IFACE = re.compile(r"^(wl|wlan|wlo|wlp)")
@@ -970,16 +977,20 @@ def clipboard_payload() -> tuple[str, Path | str]:
     return text_or_file_from_clipboard_text(text)
 
 
-def validate_share_file(path: Path) -> tuple[Path, int, str]:
+def validate_share_file(path: Path, online: bool = False) -> tuple[Path, int, str]:
     path = path.expanduser().resolve()
     if not path.exists():
+        if online:
+            raise ClipQRError(f"File not found: {str(path)!r}")
         raise ClipQRError(f"File not found: {path}")
     if path.is_dir():
         raise ClipQRError("Folders cannot be shared. Choose a single regular file.")
     if not path.is_file():
         raise ClipQRError("Choose a regular file to share.")
     size = path.stat().st_size
-    if size > MAX_SHARE_BYTES:
+    if online and size > MAX_ONLINE_BYTES:
+        raise ClipQRError("That file is too large to share online (2 GB limit).")
+    if not online and size > MAX_SHARE_BYTES:
         raise ClipQRError("That file is too large to share (200 MB limit).")
     mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     return path, size, mime
@@ -1167,11 +1178,411 @@ def share_file(path: Path) -> int:
     return 0
 
 
+# --- online file sharing --------------------------------------------------
+
+MIB = 1024 * 1024
+ONLINE_SOCKET_TIMEOUT = 30
+MAX_PROVIDER_RESPONSE = 64 * 1024
+QUAX_TYPES = tuple(
+    "." + suffix for suffix in
+    "jpg jpeg png gif webp avif svg mp4 mov wmv mpeg mpg webm zip rar 7z tar gz tar.gz tar.bz2 pdf txt".split()
+)
+LINK_TOKEN = r"[A-Za-z0-9_-]{1,128}"
+LINK_FILE = LINK_TOKEN + r"(?:\.[A-Za-z0-9_-]{1,32})*"
+
+
+class OnlineProviderError(ClipQRError):
+    pass
+
+
+def online_request(
+    host: str,
+    path: str,
+    *,
+    headers: dict[str, str] | None = None,
+    body: Iterator[bytes] | None = None,
+    deadline: float | None = None,
+) -> bytes:
+    if deadline is None:
+        deadline = time.monotonic() + ONLINE_SOCKET_TIMEOUT
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise OnlineProviderError("request timed out")
+
+    # http.client neither follows redirects nor loads the multipart body into memory.
+    connection = HTTPSConnection(host, timeout=min(ONLINE_SOCKET_TIMEOUT, remaining))
+    timer = None
+    try:
+        connection.connect()
+        sock = connection.sock
+        if sock is None:
+            raise OnlineProviderError("connection closed")
+
+        def stop_request() -> None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise OnlineProviderError("request timed out")
+        timer = threading.Timer(remaining, stop_request)
+        timer.daemon = True
+        timer.start()
+        request_headers = {"User-Agent": "ClipQR/1.0", "Accept": "application/json, text/plain"}
+        if headers:
+            request_headers.update(headers)
+        connection.request("POST" if body is not None else "GET", path, body, request_headers)
+        with connection.getresponse() as response:
+            if not 200 <= response.status < 300:
+                raise OnlineProviderError(f"HTTP {response.status}")
+            data = bytearray()
+            while len(data) <= MAX_PROVIDER_RESPONSE:
+                chunk = response.read1(MAX_PROVIDER_RESPONSE + 1 - len(data))
+                if not chunk:
+                    if time.monotonic() >= deadline:
+                        raise OnlineProviderError("request timed out")
+                    if response.length not in (None, 0):
+                        raise OnlineProviderError("incomplete response")
+                    return bytes(data)
+                data.extend(chunk)
+            raise OnlineProviderError("response too large")
+    except TimeoutError as error:
+        raise OnlineProviderError("request timed out") from error
+    except (OSError, HTTPException) as error:
+        message = "request timed out" if time.monotonic() >= deadline else "network or TLS error"
+        raise OnlineProviderError(message) from error
+    finally:
+        if timer is not None:
+            timer.cancel()
+        connection.close()
+
+
+def response_object(data: bytes) -> dict:
+    try:
+        result = json.loads(data)
+    except (ValueError, RecursionError) as error:
+        raise OnlineProviderError("invalid JSON response") from error
+    if not isinstance(result, dict):
+        raise OnlineProviderError("invalid JSON response")
+    return result
+
+
+def object_field(result: dict, key: str) -> dict:
+    value = result.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def single_result(result: dict, key: str) -> dict:
+    values = result.get(key)
+    if not isinstance(values, list) or len(values) != 1 or not isinstance(values[0], dict):
+        raise OnlineProviderError("expected one uploaded file in the response")
+    return values[0]
+
+
+def online_link(value: object, host: str, path_pattern: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[!-~]{1,1024}", value):
+        raise OnlineProviderError("invalid share URL")
+    # Older Tmpfiles responses used HTTP for the same HTTPS landing page.
+    if host == "tmpfiles.org" and value.startswith("http://tmpfiles.org/"):
+        value = "https:" + value[5:]
+    if not value.startswith(f"https://{host}/") or any(c in value for c in "?#\\"):
+        raise OnlineProviderError("invalid share URL")
+    parsed = urlsplit(value)
+    if not re.fullmatch(path_pattern, parsed.path):
+        raise OnlineProviderError("invalid share URL")
+    return value
+
+
+class OnlineUpload:
+    """Stream a single open file, keeping progress across multipart chunks."""
+
+    def __init__(
+        self, handle: BinaryIO, original: os.stat_result, name: str, mime: str, provider: str
+    ) -> None:
+        self.handle = handle
+        self.original = original
+        self.size = original.st_size
+        self.name = name
+        self.mime = mime
+        self.provider = provider
+        self.sent = 0
+        self.last_progress = time.monotonic()
+
+    def check_file(self) -> None:
+        try:
+            current = os.fstat(self.handle.fileno())
+        except OSError as error:
+            raise ClipQRError("Could not check the file during upload.") from error
+        if (current.st_size, current.st_mtime_ns) != (self.size, self.original.st_mtime_ns):
+            raise ClipQRError("The file changed during upload.")
+
+    def post(
+        self,
+        host: str,
+        path: str,
+        field: str = "file",
+        fields: dict[str, str] | None = None,
+        length: int | None = None,
+    ) -> bytes:
+        self.check_file()
+        if length is None:
+            length = self.size
+        boundary = "clipqr-" + secrets.token_hex(16)
+        prefix = "".join(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'
+            for key, value in (fields or {}).items()
+        ).encode("utf-8")
+        prefix += (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{self.name}"\r\n'
+            f"Content-Type: {self.mime}\r\n\r\n"
+        ).encode("utf-8")
+        suffix = f"\r\n--{boundary}--\r\n".encode("ascii")
+
+        def multipart() -> Iterator[bytes]:
+            yield prefix
+            remaining = length
+            try:
+                while remaining:
+                    chunk = self.handle.read(min(CHUNK_SIZE, remaining))
+                    if not chunk:
+                        raise ClipQRError("The file changed during upload.")
+                    yield chunk
+                    remaining -= len(chunk)
+                    self.sent += len(chunk)
+                    now = time.monotonic()
+                    if self.sent == self.size or now - self.last_progress >= 1:
+                        percent = self.sent * 100 // self.size
+                        print(f"{self.provider}: sent {percent}% ({self.sent}/{self.size} bytes).",
+                              file=sys.stderr, flush=True)
+                        self.last_progress = now
+            except OSError as error:
+                raise ClipQRError("Could not read the file during upload.") from error
+            self.check_file()
+            yield suffix
+
+        return online_request(
+            host, path,
+            headers={
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+                "Content-Length": str(len(prefix) + length + len(suffix)),
+                "Origin": f"https://{host}",
+            },
+            body=multipart(),
+            deadline=time.monotonic() + 120 + length / (256 * 1024),
+        )
+
+
+def upload_frisk(upload: OnlineUpload) -> str:
+    host = "frisk.page"
+    result = response_object(upload.post(host, "/api/files/upload"))
+    job_id = result.get("job_id")
+    if not isinstance(job_id, str) or not re.fullmatch(LINK_TOKEN, job_id):
+        raise OnlineProviderError("invalid upload job")
+    deadline = time.monotonic() + 120 + upload.size / (4 * MIB)
+    print("Frisk: waiting for the provider to process the file.", file=sys.stderr, flush=True)
+    while True:
+        if result.get("job_id") != job_id:
+            raise OnlineProviderError("unexpected upload job")
+        status = result.get("status")
+        if status == "completed":
+            return online_link(object_field(result, "upload").get("file_url"), host, r"/f/" + LINK_TOKEN)
+        if status not in ("queued", "pending", "processing", "compressing"):
+            raise OnlineProviderError("upload job failed or returned an unexpected status")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise OnlineProviderError("upload job timed out")
+        time.sleep(min(1, remaining))
+        result = response_object(
+            online_request(host, f"/api/files/upload-jobs/{job_id}", deadline=deadline)
+        )
+
+
+def upload_gofile(upload: OnlineUpload) -> str:
+    result = response_object(online_request("api.gofile.io", "/servers"))
+    servers = object_field(result, "data").get("servers")
+    if result.get("status") != "ok" or not isinstance(servers, list):
+        raise OnlineProviderError("server discovery failed")
+    for server in servers:
+        name = server.get("name") if isinstance(server, dict) else None
+        if isinstance(name, str) and re.fullmatch(r"store(?:[0-9]+|-[a-z0-9-]+)", name) and len(name) <= 63:
+            break
+    else:
+        raise OnlineProviderError("no valid upload server found")
+    result = response_object(upload.post(f"{name}.gofile.io", "/uploadfile"))
+    if result.get("status") != "ok":
+        raise OnlineProviderError("upload rejected")
+    return online_link(object_field(result, "data").get("downloadPage"), "gofile.io", r"/d/" + LINK_TOKEN)
+
+
+def upload_quax(upload: OnlineUpload) -> str:
+    result = response_object(upload.post("qu.ax", "/upload", "files[]", {"expiry": "30"}))
+    if result.get("success") is not True:
+        raise OnlineProviderError("upload rejected")
+    return online_link(single_result(result, "files").get("url"), "qu.ax", "/" + LINK_FILE)
+
+
+def upload_catbox(upload: OnlineUpload) -> str:
+    data = upload.post("catbox.moe", "/user/api.php", "fileToUpload", {"reqtype": "fileupload"})
+    try:
+        value = data.decode("ascii").strip()
+    except UnicodeError as error:
+        raise OnlineProviderError("invalid upload response") from error
+    return online_link(value, "files.catbox.moe", r"/[A-Za-z0-9]{6}\.[A-Za-z0-9_-]{1,32}")
+
+
+def upload_cyx(upload: OnlineUpload) -> str:
+    host = "share.cyx.su"
+    chunk_size = 50 * MIB
+    total_chunks = max(1, (upload.size + chunk_size - 1) // chunk_size)
+    upload_id = secrets.token_hex(16)
+    for index in range(total_chunks):
+        fields = {
+            "upload_id": upload_id,
+            "chunk_index": str(index),
+            "total_chunks": str(total_chunks),
+            "original_name": upload.name,
+        }
+        length = min(chunk_size, upload.size - index * chunk_size)
+        result = response_object(upload.post(host, "/", fields=fields, length=length))
+        expected = "success" if index == total_chunks - 1 else "chunk_ok"
+        if result.get("status") != expected:
+            raise OnlineProviderError("upload or chunk rejected")
+    return online_link(result.get("url"), host, "/" + LINK_FILE)
+
+
+def upload_tmpfiles(upload: OnlineUpload) -> str:
+    host = "tmpfiles.org"
+    result = response_object(upload.post(host, "/api/v1/upload", fields={"expire": "86400"}))
+    if result.get("status") != "success":
+        raise OnlineProviderError("upload rejected")
+    filename = r"(?:[A-Za-z0-9_.~!$&'()*+,;=:@-]|%[0-9A-Fa-f]{2})+"
+    link = online_link(object_field(result, "data").get("url"), host, f"/{LINK_TOKEN}/{filename}")
+    decoded = unquote(link.rpartition("/")[2])
+    if decoded in (".", "..") or any(char in decoded for char in "/\\\x00"):
+        raise OnlineProviderError("invalid share URL")
+    return link
+
+
+def formatted_upload_link(result: dict, host: str) -> str:
+    if result.get("success") is not True:
+        raise OnlineProviderError("upload rejected")
+    entry = single_result(result, "results")
+    if entry.get("success") is not True:
+        raise OnlineProviderError("upload rejected")
+    return online_link(entry.get("url"), host, "/" + LINK_FILE)
+
+
+def upload_stow(upload: OnlineUpload) -> str:
+    host = "stow.im"
+    chunk_size = 25 * MIB
+    total_chunks = max(1, (upload.size + chunk_size - 1) // chunk_size)
+    upload_id = secrets.token_hex(16)
+    for index in range(total_chunks):
+        fields = {
+            "filename": upload.name,
+            "chunked": "true",
+            "upload_id": upload_id,
+            "chunk_index": str(index),
+            "total_chunks": str(total_chunks),
+            "formatted": "true",
+            "keep_filename": "false",
+        }
+        length = min(chunk_size, upload.size - index * chunk_size)
+        result = response_object(upload.post(host, "/", fields=fields, length=length))
+        if index < total_chunks - 1 and result.get("chunk_received") is not True:
+            raise OnlineProviderError("upload chunk rejected")
+    return formatted_upload_link(result, host)
+
+
+def upload_616169(upload: OnlineUpload) -> str:
+    host = "616169.xyz"
+    result = response_object(upload.post(host, "/", fields={"formatted": "true"}))
+    return formatted_upload_link(result, host)
+
+
+ONLINE_PROVIDERS = (
+    ("Frisk", MAX_ONLINE_BYTES, upload_frisk, "First download within 24 hours; then at least 14 days."),
+    ("Gofile", 1_000_000_000, upload_gofile, "10 days of inactivity."),
+    ("Catbox", 200_000_000, upload_catbox, "2 years of inactivity."),
+    ("qu.ax", 256_000_000, upload_quax, "30 days requested."),
+    ("CYX", 125 * MIB, upload_cyx, "Provider-managed; no fixed expiry published."),
+    ("Tmpfiles", 100_000_000, upload_tmpfiles, "24 hours requested."),
+    ("Stow", 110 * MIB, upload_stow, "Provider-managed; no fixed expiry published."),
+    ("616169.xyz", 50_000_000, upload_616169, "Provider-managed; no fixed expiry published."),
+)
+
+
+def online_provider_skip(provider: str, limit: int, name: str, size: int) -> str | None:
+    if size > limit:
+        return f"file exceeds {limit:,} bytes"
+    name = name.lower()
+    if provider == "qu.ax" and (size == 0 or not name.endswith(QUAX_TYPES)):
+        return "empty file or unsupported extension"
+    if provider == "Catbox":
+        extension = name.rpartition(".")[2] if "." in name else ""
+        if extension in ("exe", "scr", "cpl", "jar") or extension.startswith("doc"):
+            return "unsupported extension"
+        if extension == "gif" and size > 20_000_000:
+            return "GIF exceeds 20,000,000 bytes"
+    return None
+
+
+def share_online(path: Path) -> int:
+    try:
+        path, _, mime = validate_share_file(path, online=True)
+        handle = path.open("rb")
+    except (OSError, ValueError, RuntimeError) as error:
+        raise ClipQRError("Could not open the file for online sharing.") from error
+
+    name = "".join(
+        "_" if char in '"\\/:*?<>|' or unicodedata.category(char).startswith("C") else char
+        for char in path.name
+    ).rstrip(" .") or "file"
+    if not re.fullmatch(r"[\w.+-]+/[\w.+-]+", mime, re.ASCII):
+        mime = "application/octet-stream"
+    with handle:
+        try:
+            original = os.fstat(handle.fileno())
+        except OSError as error:
+            raise ClipQRError("Could not check the file for online sharing.") from error
+        if not stat.S_ISREG(original.st_mode):
+            raise ClipQRError("Choose a regular file to share.")
+        if original.st_size > MAX_ONLINE_BYTES:
+            raise ClipQRError("That file is too large to share online (2 GB limit).")
+        if original.st_size > 1_000_000_000:
+            print("Only Frisk can accept a file this large.", file=sys.stderr, flush=True)
+
+        for provider, limit, send, retention in ONLINE_PROVIDERS:
+            reason = online_provider_skip(provider, limit, name, original.st_size)
+            if reason is not None:
+                print(f"{provider}: skipped ({reason}).", file=sys.stderr, flush=True)
+                continue
+            try:
+                handle.seek(0)
+            except OSError as error:
+                raise ClipQRError("Could not seek the file for online sharing.") from error
+            upload = OnlineUpload(handle, original, name, mime, provider)
+            upload.check_file()
+            print(f"{provider}: uploading {upload.size:,} bytes to a third-party host.",
+                  file=sys.stderr, flush=True)
+            try:
+                link = send(upload)
+            except OnlineProviderError as error:
+                print(f"{provider}: {error}.", file=sys.stderr, flush=True)
+                continue
+            print_qr(link)
+            print(f"Provider: {provider}\nRetention: {retention}", flush=True)
+            return 0
+    raise ClipQRError("All eligible online upload providers failed.")
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="clipqr",
         description=(
-            "Show a terminal QR for clipboard text, share one file on the LAN, "
+            "Show a terminal QR for clipboard text, share one file on the LAN or online, "
             "or share the current Wi-Fi. Does not require GNOME Shell."
         ),
     )
@@ -1181,7 +1592,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Text to encode, or a file path to share. Defaults to the clipboard.",
     )
     parser.add_argument("--text", help="Encode this text instead of the clipboard.")
-    parser.add_argument("--file", help="Share this file on the local network.")
+    parser.add_argument("--file", help="Share this file (on the local network by default).")
+    parser.add_argument(
+        "--online",
+        action="store_true",
+        help="Upload one file (up to 2 GB) to a third-party host and show a share link.",
+    )
     parser.add_argument(
         "--wifi",
         action="store_true",
@@ -1213,6 +1629,18 @@ def main(argv: list[str] | None = None) -> int:
     configure_stdio()
     args = parse_args(sys.argv[1:] if argv is None else argv)
     try:
+        if args.online:
+            if args.text is not None or args.wifi:
+                raise ClipQRError("--online only shares files; it cannot be used with --text or --wifi.")
+            if args.file is not None and args.target is not None:
+                raise ClipQRError("Choose either --file or a positional file path with --online.")
+            target = args.file if args.file is not None else args.target
+            if target is not None:
+                return share_online(Path(target))
+            kind, payload = clipboard_payload()
+            if kind != "file":
+                raise ClipQRError("--online requires a file path or a single copied file.")
+            return share_online(Path(payload))
         if args.wifi:
             if args.file or args.text is not None or args.target:
                 raise ClipQRError("Use --wifi by itself.")
@@ -1234,6 +1662,11 @@ def main(argv: list[str] | None = None) -> int:
             return share_file(payload)  # type: ignore[arg-type]
         print_qr(str(payload))
         return 0
+    except KeyboardInterrupt:
+        if not args.online:
+            raise
+        print("clipqr: online upload canceled.", file=sys.stderr)
+        return 130
     except ClipQRError as error:
         print(f"clipqr: {error}", file=sys.stderr)
         return 1

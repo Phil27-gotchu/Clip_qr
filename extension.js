@@ -8,6 +8,7 @@
  * - Disconnects menu signal and cleans temp QR files on disable
  * - On GNOME 51+, prefers the Shell-native QrCode widget when available
  * - Shares a copied or chosen file over HTTP on the LAN and puts the download URL in the QR
+ * - Uploads explicitly chosen files to a public file host for internet sharing
  * - Shares the current Wi-Fi as a WIFI: QR built from NetworkManager (nmcli)
  *
  * This program is free software: you can redistribute it and/or modify
@@ -37,6 +38,15 @@ import QRCode from './vendor/qrcode.js';
 
 const QR_SIZE = 256;
 const MAX_SHARE_BYTES = 200 * 1024 * 1024;
+const MAX_ONLINE_BYTES = 2_000_000_000;
+const MAX_UPLOAD_RESPONSE = 64 * 1024;
+const CYX_CHUNK_BYTES = 50 * 1024 * 1024;
+const STOW_CHUNK_BYTES = 25 * 1024 * 1024;
+const SHARE_FILE_PATH = /^\/[a-z0-9_-]{1,128}(?:\.[a-z0-9_-]{1,32})*$/i;
+const UPLOAD_FILE_ATTRIBUTES = [
+  'standard::type', 'standard::size', 'standard::display-name', 'access::can-read', 'id::file',
+  'time::modified', 'time::modified-usec', 'time::changed', 'time::changed-usec',
+].join(',');
 const SKIP_IFACE = /^(docker|br-|veth|virbr|tailscale|tun|wg|zt|cni|flannel)/;
 const WIFI_IFACE = /^(wl|wlan|wlo|wlp)/;
 const ETHER_IFACE = /^(en|eth|em|eno|ens|enp)/;
@@ -99,6 +109,451 @@ function randomToken() {
 
 function encodeFilename(name) {
   return encodeURIComponent(name).replaceAll("'", '%27');
+}
+
+class UploadFileError extends Error {}
+
+function queryUploadInfo(file, cancellable) {
+  return new Promise((resolve, reject) => {
+    file.query_info_async(
+      UPLOAD_FILE_ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable,
+      (source, result) => {
+        try {
+          resolve(source.query_info_finish(result));
+        } catch (error) {
+          reject(error);
+        }
+      },
+    );
+  });
+}
+
+async function checkUploadFile(file, original, cancellable) {
+  let info;
+  try {
+    info = await queryUploadInfo(file, cancellable);
+  } catch (_error) {
+    throw new UploadFileError(_('Could not read the selected file.'));
+  }
+  if (info.has_attribute('access::can-read') && !info.get_attribute_boolean('access::can-read'))
+    throw new UploadFileError(_('Could not read the selected file.'));
+  const attributes = ['id::file', 'time::modified', 'time::modified-usec', 'time::changed', 'time::changed-usec'];
+  if (info.get_file_type() !== Gio.FileType.REGULAR || info.get_size() !== original.get_size() ||
+      attributes.some(attr => info.get_attribute_as_string(attr) !== original.get_attribute_as_string(attr)))
+    throw new UploadFileError(_('The selected file changed during the upload. Choose it again to retry.'));
+}
+
+function readStreamBytes(stream, count, cancellable) {
+  return new Promise((resolve, reject) => {
+    stream.read_bytes_async(count, GLib.PRIORITY_DEFAULT, cancellable, (source, result) => {
+      try {
+        resolve(source.read_bytes_finish(result));
+      } catch (error) {
+        reject(error);
+      }
+    });
+  });
+}
+
+async function readUploadResponse(stream, cancellable) {
+  const response = new Uint8Array(MAX_UPLOAD_RESPONSE + 5); // HTTP status trailer plus one byte.
+  let length = 0;
+  while (length < response.length) {
+    const bytes = await readStreamBytes(stream, response.length - length, cancellable);
+    if (!bytes.get_size())
+      return new TextDecoder().decode(response.subarray(0, length));
+    response.set(bytes.get_data(), length);
+    length += bytes.get_size();
+  }
+  throw new Error('Upload response exceeded the size limit');
+}
+
+async function readUploadProgress(stream, cancellable, onProgress) {
+  const decoder = new TextDecoder();
+  let remainder = '';
+  while (true) {
+    const bytes = await readStreamBytes(stream, 1024, cancellable);
+    if (!bytes.get_size())
+      return;
+    const lines = (remainder + decoder.decode(bytes.get_data())).split(/[\r\n]/);
+    remainder = lines.pop().slice(-128);
+    const progress = lines.join('\n').match(/(\d{1,3}(?:\.\d+)?)%[ \t]*(?=\n|$)/g)?.at(-1);
+    if (progress)
+      onProgress(Math.min(100, Number.parseFloat(progress)));
+  }
+}
+
+function throwIfCancelled(cancellable) {
+  if (cancellable.is_cancelled())
+    throw new Error('Upload cancelled');
+}
+
+function uploadTimeout(size) {
+  return 120 + size / (256 * 1024);
+}
+
+async function curlRequest(curl, url, cancellable, {form = [], onProgress, seconds = 30} = {}) {
+  throwIfCancelled(cancellable);
+  const flags = Gio.SubprocessFlags.STDOUT_PIPE | (onProgress
+    ? Gio.SubprocessFlags.STDERR_PIPE
+    : Gio.SubprocessFlags.STDERR_SILENCE);
+  const process = Gio.Subprocess.new([
+    curl, '--disable', '--globoff', '--proto', '=https', '--connect-timeout', '10',
+    '--max-time', String(seconds), '--speed-time', '30', '--speed-limit', '1024',
+    '--max-filesize', String(MAX_UPLOAD_RESPONSE), '--write-out', '\n%{http_code}',
+    onProgress ? '--progress-bar' : '--silent', ...form, '--url', url,
+  ], flags);
+  // Cancelling a Gio wait or read alone does not terminate the subprocess.
+  const cancelId = cancellable.connect(() => process.force_exit());
+  let active = true;
+  try {
+    const [response] = await Promise.all([
+      readUploadResponse(process.get_stdout_pipe(), cancellable),
+      onProgress ? readUploadProgress(process.get_stderr_pipe(), cancellable, percent => {
+        if (active)
+          onProgress(percent);
+      }) : null,
+      new Promise((resolve, reject) => {
+        process.wait_async(cancellable, (source, result) => {
+          try {
+            source.wait_finish(result);
+            if (!source.get_if_exited())
+              throw new Error('Upload subprocess stopped');
+            const status = source.get_exit_status();
+            if (status === 26) // CURLE_READ_ERROR: curl could not open or read the form file.
+              throw new UploadFileError(_('Could not read the selected file.'));
+            if (status !== 0)
+              throw new Error(`Upload subprocess failed (${status})`);
+            resolve();
+          } catch (error) {
+            reject(error);
+          }
+        });
+      }),
+    ]);
+    if (!/\n2\d\d$/.test(response))
+      throw new Error('Unexpected upload HTTP status');
+    return response.slice(0, -4);
+  } catch (error) {
+    process.force_exit();
+    throw error;
+  } finally {
+    active = false;
+    if (cancelId)
+      cancellable.disconnect(cancelId);
+  }
+}
+
+function curlFormFile(field, path, name) {
+  // curl parses these independently of argv quoting. Quote both values for its form parser.
+  const quote = value => `"${value.replace(/[\\"]/g, '\\$&')}"`;
+  return ['--form', `${field}=@${quote(path)};filename=${quote(name)}`];
+}
+
+function checkedShareUrl(value, host, pathPattern = SHARE_FILE_PATH) {
+  if (typeof value !== 'string' || value.length > 2048 || /[\s\\\u0000-\u001f\u007f]/u.test(value))
+    throw new Error('Invalid share URL');
+  const uri = GLib.Uri.parse(value, GLib.UriFlags.ENCODED);
+  if (uri.get_scheme() !== 'https' || uri.get_host() !== host || uri.get_userinfo() !== null ||
+      uri.get_port() !== -1 || uri.get_query() !== null || uri.get_fragment() !== null ||
+      !pathPattern.test(uri.get_path()))
+    throw new Error('Unexpected share URL');
+  return uri.to_string();
+}
+
+function uploadDelay(milliseconds, cancellable) {
+  return new Promise(resolve => {
+    const timerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, milliseconds, () => {
+      if (cancelId)
+        cancellable.disconnect(cancelId);
+      resolve();
+      return GLib.SOURCE_REMOVE;
+    });
+    const cancelId = cancellable.connect(() => {
+      GLib.Source.remove(timerId);
+      resolve();
+    });
+  });
+}
+
+async function uploadFrisk({request, post, progress, size, cancellable}) {
+  let reply = JSON.parse(await post('https://frisk.page/api/files/upload', 'file', [
+    '--header', 'Origin: https://frisk.page',
+  ]));
+  if (reply.job_id) {
+    const jobId = reply.job_id;
+    if (typeof jobId !== 'string' || !/^[a-z0-9_-]{1,128}$/i.test(jobId))
+      throw new Error('Invalid Frisk upload job');
+    const job = `https://frisk.page/api/files/upload-jobs/${jobId}`;
+    const deadline = GLib.get_monotonic_time() + (120 + size / (4 * 1024 * 1024)) * GLib.USEC_PER_SEC;
+    while (true) {
+      if (reply.job_id !== jobId)
+        throw new Error('Unexpected Frisk upload job');
+      if (reply.status === 'completed')
+        return reply.upload?.file_url;
+      if (!['queued', 'pending', 'processing', 'compressing'].includes(reply.status))
+        throw new Error('Frisk processing failed');
+      progress(reply.progress, true);
+      const remaining = deadline - GLib.get_monotonic_time();
+      if (remaining <= GLib.USEC_PER_SEC)
+        throw new Error('Frisk processing timed out');
+      await uploadDelay(1000, cancellable);
+      const seconds = Math.min(10, Math.max(0.001, (deadline - GLib.get_monotonic_time()) / GLib.USEC_PER_SEC));
+      reply = JSON.parse(await request(job, {seconds}));
+    }
+  }
+  return reply.file_url;
+}
+
+async function uploadGofile({request, post}) {
+  const discovery = JSON.parse(await request('https://api.gofile.io/servers', {seconds: 10}));
+  const server = discovery.status === 'ok' && Array.isArray(discovery.data?.servers) &&
+    discovery.data.servers.find(server => typeof server?.name === 'string' &&
+      server.name.length <= 63 && /^store(?:\d+|-[a-z0-9-]+)$/.test(server.name));
+  if (!server)
+    throw new Error('No Gofile upload server was returned');
+  const reply = JSON.parse(await post(`https://${server.name}.gofile.io/uploadfile`));
+  if (reply.status !== 'ok')
+    throw new Error('Gofile upload failed');
+  return reply.data?.downloadPage;
+}
+
+async function copyUploadChunk(input, output, length, cancellable) {
+  let remaining = length;
+  while (remaining) {
+    let bytes;
+    try {
+      bytes = await readStreamBytes(input, Math.min(remaining, 256 * 1024), cancellable);
+    } catch (_error) {
+      throw new UploadFileError(_('Could not read the selected file.'));
+    }
+    if (!bytes.get_size())
+      throw new UploadFileError(_('The selected file changed during the upload. Choose it again to retry.'));
+    await new Promise((resolve, reject) => {
+      output.write_bytes_async(bytes, GLib.PRIORITY_DEFAULT, cancellable, (stream, result) => {
+        try {
+          if (stream.write_bytes_finish(result) !== bytes.get_size())
+            throw new Error('Could not write upload chunk');
+          resolve();
+        } catch (_error) {
+          reject(new UploadFileError(_('Could not write a temporary upload chunk.')));
+        }
+      });
+    });
+    remaining -= bytes.get_size();
+  }
+}
+
+async function uploadChunks({file, path, name, size, cancellable, request, progress, checkFile}, protocol) {
+  const total = Math.max(1, Math.ceil(size / protocol.chunkBytes));
+  const uploadId = GLib.uuid_string_random().replaceAll('-', '');
+  let input;
+  if (total > 1) {
+    try {
+      input = file.read(cancellable);
+    } catch (_error) {
+      throw new UploadFileError(_('Could not read the selected file.'));
+    }
+  }
+  try {
+    for (let index = 0; index < total; index++) {
+      const offset = index * protocol.chunkBytes;
+      const length = Math.min(size - offset, protocol.chunkBytes);
+      let chunk;
+      let chunkPath = path;
+      try {
+        if (input) {
+          let io;
+          try {
+            [chunk, io] = Gio.File.new_tmp('clipqr-upload-XXXXXX');
+          } catch (_error) {
+            throw new UploadFileError(_('Could not create a temporary upload chunk.'));
+          }
+          try {
+            await copyUploadChunk(input, io.get_output_stream(), length, cancellable);
+          } finally {
+            try {
+              io.close(null);
+            } catch (_error) {
+              throw new UploadFileError(_('Could not write a temporary upload chunk.'));
+            }
+          }
+          chunkPath = chunk.get_path();
+        }
+        const form = [
+          ...curlFormFile('file', chunkPath, name), '--header', 'Accept: application/json',
+          '--form-string', `upload_id=${uploadId}`, '--form-string', `chunk_index=${index}`,
+          '--form-string', `total_chunks=${total}`, ...protocol.fields(name),
+        ];
+        await checkFile();
+        const reply = JSON.parse(await request(protocol.url, {
+          form,
+          seconds: uploadTimeout(length),
+          onProgress: percent => progress(size ? (offset + length * percent / 100) / size * 100 : percent),
+        }));
+        if (index === total - 1)
+          return protocol.resultUrl(reply);
+        if (!protocol.receivedChunk(reply))
+          throw new Error('Host rejected the upload chunk');
+      } finally {
+        try {
+          chunk?.delete(null);
+        } catch (_error) {
+          console.debug('ClipQR: could not remove temporary upload chunk');
+        }
+      }
+    }
+  } finally {
+    input?.close(null);
+  }
+}
+
+function tmpfilesLandingUrl(value) {
+  if (typeof value !== 'string')
+    throw new Error('Invalid Tmpfiles URL');
+  const match = /^https?:\/\/tmpfiles\.org\/(?:dl\/)?([a-zA-Z0-9_-]{1,128})\/(.+)$/u.exec(value);
+  if (!match)
+    throw new Error('Unexpected Tmpfiles URL');
+  // Older API responses can use HTTP. Use HTTPS and the stable landing page rather than /dl/.
+  const name = match[2].replace(/%[0-9a-f]{2}|[^%]+|%/gi, part =>
+    /^%[0-9a-f]{2}$/i.test(part) ? part : encodeFilename(part));
+  const decoded = decodeURIComponent(name);
+  if (decoded === '.' || decoded === '..' || /[\/\\\u0000-\u001f\u007f]/.test(decoded))
+    throw new Error('Unexpected Tmpfiles filename');
+  return `https://tmpfiles.org/${match[1]}/${name}`;
+}
+
+function formattedUploadUrl(reply) {
+  if (reply.success === true && reply.results?.length === 1 && reply.results[0]?.success === true)
+    return reply.results[0].url;
+  return null;
+}
+
+const QUAX_EXTENSIONS = [
+  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif', '.svg',
+  '.mp4', '.mov', '.wmv', '.mpeg', '.mpg', '.webm',
+  '.zip', '.rar', '.7z', '.tar', '.gz', '.tar.gz', '.tar.bz2', '.pdf', '.txt',
+];
+
+const ONLINE_PROVIDERS = [
+  {
+    name: 'Frisk', maxBytes: MAX_ONLINE_BYTES, host: 'frisk.page', path: /^\/f\/[a-z0-9_-]{1,128}$/i,
+    retention: () => _('First download within 24 hours; then kept for at least 14 days.'),
+    upload: uploadFrisk,
+  },
+  {
+    name: 'Gofile', maxBytes: 1_000_000_000, host: 'gofile.io', path: /^\/d\/[a-z0-9_-]{1,128}$/i,
+    retention: () => _('Kept for 10 days of inactivity on Gofile.'),
+    upload: uploadGofile,
+  },
+  {
+    name: 'Catbox', maxBytes: 200_000_000, host: 'files.catbox.moe',
+    path: /^\/[a-z0-9]{6}\.[a-z0-9_-]{1,32}$/i,
+    accepts: (size, filename) => !/\.(?:exe|scr|cpl|doc[^.]*|jar)$/.test(filename) &&
+      (!filename.endsWith('.gif') || size <= 20_000_000),
+    retention: () => _('Kept for two years of inactivity on Catbox.'),
+    upload: async ({post}) =>
+      (await post('https://catbox.moe/user/api.php', 'fileToUpload', ['--form-string', 'reqtype=fileupload'])).trim(),
+  },
+  {
+    name: 'qu.ax', maxBytes: 256_000_000, host: 'qu.ax',
+    accepts: (size, filename) => size > 0 && QUAX_EXTENSIONS.some(extension => filename.endsWith(extension)),
+    retention: () => _('Kept for 30 days on qu.ax.'),
+    upload: async ({post}) => {
+      const reply = JSON.parse(await post('https://qu.ax/upload', 'files[]', ['--form-string', 'expiry=30']));
+      return reply.success === true && reply.files?.length === 1 ? reply.files[0]?.url : null;
+    },
+  },
+  {
+    name: 'CYX', maxBytes: 125 * 1024 * 1024, host: 'share.cyx.su',
+    upload: context => uploadChunks(context, {
+      chunkBytes: CYX_CHUNK_BYTES,
+      url: 'https://share.cyx.su/',
+      fields: name => ['--form-string', `original_name=${name}`],
+      receivedChunk: reply => reply.status === 'chunk_ok',
+      resultUrl: reply => reply.status === 'success' ? reply.url : null,
+    }),
+  },
+  {
+    name: 'Tmpfiles', maxBytes: 100_000_000, host: 'tmpfiles.org', path: /^\/[a-z0-9_-]{1,128}\/[^/]+$/i,
+    retention: () => _('Expires after 24 hours.'),
+    upload: async ({post}) => {
+      const reply = JSON.parse(await post('https://tmpfiles.org/api/v1/upload', 'file', ['--form-string', 'expire=86400']));
+      return tmpfilesLandingUrl(reply.status === 'success' ? reply.data?.url : null);
+    },
+  },
+  {
+    name: 'Stow', maxBytes: 110 * 1024 * 1024, host: 'stow.im',
+    upload: context => uploadChunks(context, {
+      chunkBytes: STOW_CHUNK_BYTES,
+      url: 'https://stow.im/',
+      fields: name => [
+        '--form-string', `filename=${name}`, '--form-string', 'chunked=true',
+        '--form-string', 'keep_filename=false', '--form-string', 'formatted=true',
+      ],
+      receivedChunk: reply => reply.chunk_received === true,
+      resultUrl: formattedUploadUrl,
+    }),
+  },
+  {
+    name: '616169.xyz', maxBytes: 50_000_000, host: '616169.xyz',
+    upload: async ({post}) =>
+      formattedUploadUrl(JSON.parse(await post('https://616169.xyz/', 'file', ['--form-string', 'formatted=true']))),
+  },
+];
+
+async function uploadOnline(file, path, info, curl, cancellable, updateStatus) {
+  const size = info.get_size();
+  const name = (file.get_basename() || 'download').replace(/[\u0000-\u001f\u007f]/g, '_');
+  const lowerName = name.toLowerCase();
+  const request = (url, options) => curlRequest(curl, url, cancellable, options);
+  const checkFile = () => checkUploadFile(file, info, cancellable);
+  const showProgress = message => updateStatus(size > 1_000_000_000
+    ? `${message}\n${_('Only Frisk supports files over 1 GB.')}`
+    : message);
+  const attempted = [];
+  for (const provider of ONLINE_PROVIDERS) {
+    throwIfCancelled(cancellable);
+    if (size > provider.maxBytes || provider.accepts?.(size, lowerName) === false)
+      continue;
+    await checkFile();
+    attempted.push(provider.name);
+    const progress = (percent, processing = false) => {
+      if (processing) {
+        const value = Number.isFinite(percent) ? Math.max(0, Math.min(100, Math.floor(percent))) : 0;
+        showProgress(_('Processing on %s… %d%%').format(provider.name, value));
+      } else if (percent >= 100) {
+        showProgress(_('Waiting for %s…').format(provider.name));
+      } else {
+        showProgress(_('Uploading to %s… %d%%').format(provider.name, Math.floor(percent)));
+      }
+    };
+    const post = async (url, field = 'file', fields = []) => {
+      await checkFile();
+      return request(url, {
+        form: [...curlFormFile(field, path, name), ...fields],
+        seconds: uploadTimeout(size),
+        onProgress: progress,
+      });
+    };
+    showProgress(_('Uploading to %s…').format(provider.name));
+    try {
+      const url = await provider.upload({request, post, progress, cancellable, file, path, name, size, checkFile});
+      await checkFile();
+      return {
+        url: checkedShareUrl(url, provider.host, provider.path),
+        status: _('%s — %s').format(provider.name, provider.retention?.() ?? _('The host does not publish a fixed expiry.')),
+      };
+    } catch (error) {
+      if (error instanceof UploadFileError)
+        throw error;
+      throwIfCancelled(cancellable);
+      await checkFile();
+      // Never expose a provider response or a local path in the status area.
+    }
+  }
+  throwIfCancelled(cancellable);
+  throw new Error(_('Online sharing failed. Tried: %s.').format(attempted.join(', ')));
 }
 
 const NMCLI = '/usr/bin/nmcli';
@@ -306,7 +761,7 @@ function unpackPortalValue(value) {
   return value;
 }
 
-function pickFileWithPortal() {
+function pickFileWithPortal(online) {
   return new Promise((resolve, reject) => {
     const token = `clipqr_${randomToken()}`;
     const unique = Gio.DBus.session.get_unique_name() ?? '';
@@ -363,12 +818,12 @@ function pickFileWithPortal() {
       'OpenFile',
       new GLib.Variant('(ssa{sv})', [
         '',
-        _('Share a file'),
+        online ? _('Upload a file to a public file host') : _('Share a file'),
         {
           handle_token: GLib.Variant.new('s', token),
           modal: GLib.Variant.new('b', true),
           multiple: GLib.Variant.new('b', false),
-          accept_label: GLib.Variant.new('s', _('Share')),
+          accept_label: GLib.Variant.new('s', online ? _('Upload') : _('Share')),
         },
       ]),
       GLib.VariantType.new('(o)'),
@@ -379,7 +834,7 @@ function pickFileWithPortal() {
         try {
           const reply = conn.call_finish(res);
           const [returnedPath] = reply.deepUnpack();
-          if (returnedPath && returnedPath !== predictedPath)
+          if (!settled && returnedPath && returnedPath !== predictedPath)
             subscribeHandle(returnedPath);
         } catch (error) {
           finish(null, error);
@@ -400,7 +855,12 @@ const Indicator = GObject.registerClass(
       this._tempFile = null;
       this._nativeQr = null;
       this._pickingFile = false;
+      this._pickerAutoClose = false;
       this._share = null;
+      this._online = null;
+      this._viewGeneration = 0;
+      this._qrRevision = 0;
+      this._destroyed = false;
       this._wifiBusy = false;
       this._wifi = null;
       this._wifiFailed = '';
@@ -418,6 +878,12 @@ const Indicator = GObject.registerClass(
         this._onShareFile();
       });
       this.menu.addMenuItem(this._shareItem);
+
+      this._onlineItem = new PopupMenu.PopupMenuItem(_('Share over the internet…'));
+      this._onlineItem.connect('activate', () => {
+        this._onShareFile(true);
+      });
+      this.menu.addMenuItem(this._onlineItem);
 
       this._wifiItem = new PopupMenu.PopupMenuItem(_('Share Wi-Fi'));
       this._wifiItem.connect('activate', () => {
@@ -526,6 +992,7 @@ const Indicator = GObject.registerClass(
     }
 
     _resetViews() {
+      this._qrRevision++;
       this._qrHost.visible = false;
       this._emptyItem.visible = false;
       this._tooBigItem.visible = false;
@@ -548,8 +1015,9 @@ const Indicator = GObject.registerClass(
     }
 
     _showQrText(text) {
+      const revision = ++this._qrRevision;
       this._probeShellQrCode().then(ShellQrCode => {
-        if (!this.menu.isOpen)
+        if (this._destroyed || !this.menu.isOpen || revision !== this._qrRevision)
           return;
 
         if (ShellQrCode)
@@ -593,9 +1061,17 @@ const Indicator = GObject.registerClass(
 
     _onMenuOpenChanged(open) {
       if (!open) {
-        if (this._pickingFile || this._wifiBusy)
+        this._stopOnlineShare();
+        this._qrRevision++;
+        if (this._pickingFile && this._pickerAutoClose) {
+          this._pickerAutoClose = false;
+          return;
+        }
+        if (this._wifiBusy)
           return;
 
+        this._pickingFile = false;
+        this._viewGeneration++;
         this._stopShare();
         this._wifi = null;
         this._wifiFailed = '';
@@ -608,6 +1084,9 @@ const Indicator = GObject.registerClass(
         this._showShareView();
         return;
       }
+
+      if (this._online || this._pickingFile)
+        return;
 
       if (this._wifi) {
         this._showWifiView();
@@ -629,8 +1108,12 @@ const Indicator = GObject.registerClass(
     }
 
     async _showClipboardQr() {
+      const generation = this._viewGeneration;
+      const current = () => !this._destroyed && this.menu.isOpen &&
+        generation === this._viewGeneration && !this._share && !this._online &&
+        !this._pickingFile && !this._wifi && !this._wifiBusy && !this._wifiFailed;
       const uris = await readCopiedFileUris();
-      if (!this.menu.isOpen || this._share || this._wifi || this._wifiBusy || this._wifiFailed)
+      if (!current())
         return;
 
       if (uris.length === 1) {
@@ -645,7 +1128,7 @@ const Indicator = GObject.registerClass(
       }
 
       St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_clipboard, text) => {
-        if (!this.menu.isOpen || this._share || this._wifi || this._wifiBusy || this._wifiFailed)
+        if (!current())
           return;
 
         const trimmed = text?.trim() ?? '';
@@ -667,12 +1150,19 @@ const Indicator = GObject.registerClass(
       if (this._wifiBusy)
         return;
 
+      const generation = ++this._viewGeneration;
+      this._pickingFile = false;
+      this._stopOnlineShare();
+      this._resetViews();
+      this._clearTempFile();
       this._wifiBusy = true;
       this._wifi = null;
       this._wifiFailed = '';
       this._stopShare();
       currentWifiQr()
         .then(wifi => {
+          if (this._destroyed || generation !== this._viewGeneration)
+            return;
           this._wifiBusy = false;
           this._wifi = wifi;
           if (!this.menu.isOpen)
@@ -681,6 +1171,8 @@ const Indicator = GObject.registerClass(
             this._showWifiView();
         })
         .catch(error => {
+          if (this._destroyed || generation !== this._viewGeneration)
+            return;
           this._wifiBusy = false;
           const message = error?.message || _('The Wi-Fi password could not be read.');
           console.debug('ClipQR: Wi-Fi share failed');
@@ -688,29 +1180,114 @@ const Indicator = GObject.registerClass(
         });
     }
 
-    _onShareFile() {
+    _onShareFile(online = false) {
       if (this._pickingFile)
         return;
 
+      const generation = ++this._viewGeneration;
+      this._stopOnlineShare();
+      this._resetViews();
+      this._clearTempFile();
+      this._wifiBusy = false;
+      this._wifi = null;
+      this._wifiFailed = '';
       this._pickingFile = true;
-      pickFileWithPortal()
+      this._pickerAutoClose = this.menu.isOpen;
+      pickFileWithPortal(online)
         .then(file => {
+          if (this._destroyed || generation !== this._viewGeneration)
+            return;
           this._pickingFile = false;
+          this._pickerAutoClose = false;
           if (!file) {
             if (!this.menu.isOpen)
               this.menu.open();
+            else
+              this._onMenuOpenChanged(true);
             return;
           }
-          return this._startShare(file);
+          return online ? this._startOnlineShare(file) : this._startShare(file);
         })
         .catch(error => {
+          if (this._destroyed || generation !== this._viewGeneration)
+            return;
           this._pickingFile = false;
+          this._pickerAutoClose = false;
           console.warn('ClipQR: file chooser failed:', error);
-          if (!this.menu.isOpen)
-            this.menu.open();
-          this._resetViews();
-          this._setStatus(_('Could not open the file chooser.'));
+          this._showFileError(_('Could not open the file chooser.'));
         });
+    }
+
+    _showFileError(message) {
+      if (!this.menu.isOpen)
+        this.menu.open();
+      this._viewGeneration++;
+      this._resetViews();
+      this._setStatus(message);
+    }
+
+    _stopOnlineShare() {
+      const online = this._online;
+      this._online = null;
+      online?.cancellable.cancel();
+    }
+
+    async _startOnlineShare(file) {
+      this._stopShare();
+      const cancellable = new Gio.Cancellable();
+      const online = {cancellable};
+      this._online = online;
+      const current = () => !this._destroyed && this.menu.isOpen && this._online === online;
+      const updateStatus = text => {
+        if (current())
+          this._setStatus(text);
+      };
+      if (!this.menu.isOpen)
+        this.menu.open();
+      this._resetViews();
+      this._clearTempFile();
+      updateStatus(_('Preparing online share…'));
+
+      const path = file.get_path();
+      if (!path) {
+        updateStatus(_('Choose a local file to share over the internet.'));
+        return;
+      }
+      const curl = GLib.find_program_in_path('curl');
+      if (!curl) {
+        updateStatus(_('Could not find curl. Install curl to share over the internet.'));
+        return;
+      }
+      let info;
+      try {
+        info = await queryUploadInfo(file, cancellable);
+      } catch (_error) {
+        updateStatus(_('Could not read the selected file.'));
+        return;
+      }
+      if (!current())
+        return;
+      if (info.get_file_type() !== Gio.FileType.REGULAR) {
+        updateStatus(_('Choose a regular file to share.'));
+        return;
+      }
+      const size = info.get_size();
+      if (size > MAX_ONLINE_BYTES) {
+        updateStatus(_('That file is too large to share over the internet (2 GB limit).'));
+        return;
+      }
+
+      try {
+        const {url, status} = await uploadOnline(file, path, info, curl, cancellable, updateStatus);
+        if (!current())
+          return;
+        const filename = info.get_display_name() || _('File');
+        this._setStatus(`${filename}\n${status}`);
+        this._setUrl(url);
+        this._showQrText(url);
+      } catch (error) {
+        updateStatus(error.message);
+      }
     }
 
     async _startShare(file) {
@@ -728,36 +1305,24 @@ const Indicator = GObject.registerClass(
         );
       } catch (error) {
         console.warn('ClipQR: could not read file info:', error);
-        if (!this.menu.isOpen)
-          this.menu.open();
-        this._resetViews();
-        this._setStatus(_('Could not read the selected file.'));
+        this._showFileError(_('Could not read the selected file.'));
         return;
       }
 
       if (info.get_file_type() !== Gio.FileType.REGULAR) {
-        if (!this.menu.isOpen)
-          this.menu.open();
-        this._resetViews();
-        this._setStatus(_('Choose a regular file to share.'));
+        this._showFileError(_('Choose a regular file to share.'));
         return;
       }
 
       const size = info.get_size();
       if (size > MAX_SHARE_BYTES) {
-        if (!this.menu.isOpen)
-          this.menu.open();
-        this._resetViews();
-        this._setStatus(_('That file is too large to share (200 MB limit).'));
+        this._showFileError(_('That file is too large to share (200 MB limit).'));
         return;
       }
 
       const ip = getLanIPv4();
       if (!ip) {
-        if (!this.menu.isOpen)
-          this.menu.open();
-        this._resetViews();
-        this._setStatus(_('No local Wi-Fi or LAN IPv4 address was found.'));
+        this._showFileError(_('No local Wi-Fi or LAN IPv4 address was found.'));
         return;
       }
 
@@ -782,10 +1347,7 @@ const Indicator = GObject.registerClass(
         } catch (_e) {
           // ignore
         }
-        if (!this.menu.isOpen)
-          this.menu.open();
-        this._resetViews();
-        this._setStatus(_('Could not start the local file server.'));
+        this._showFileError(_('Could not start the local file server.'));
         return;
       }
 
@@ -796,10 +1358,7 @@ const Indicator = GObject.registerClass(
 
       if (!port) {
         server.disconnect();
-        if (!this.menu.isOpen)
-          this.menu.open();
-        this._resetViews();
-        this._setStatus(_('Could not start the local file server.'));
+        this._showFileError(_('Could not start the local file server.'));
         return;
       }
 
@@ -915,11 +1474,14 @@ const Indicator = GObject.registerClass(
     }
 
     destroy() {
+      this._destroyed = true;
+      this._viewGeneration++;
       if (this._openStateId) {
         this.menu.disconnect(this._openStateId);
         this._openStateId = 0;
       }
       this._stopShare();
+      this._stopOnlineShare();
       this._clearTempFile();
       this._clearNativeQr();
       super.destroy();

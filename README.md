@@ -7,15 +7,15 @@ This is based on the original ClipQR extension from https://github.com/drien/gno
 
 Repository: https://github.com/Phil27-gotchu/clip_qr
 
-On GNOME, use the Shell extension. On other Linux desktops, Windows, and macOS, use the standalone `clipqr` command. The GNOME Shell extension runs only on GNOME. File sharing needs the phone and this computer on the same Wi-Fi or LAN. **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`).
+On GNOME, use the Shell extension. On other Linux desktops, Windows, and macOS, use the standalone `clipqr` command. By default, files are shared over the same Wi-Fi or LAN. Choose **Share over the internet…** or use `clipqr --online` to send a file across networks. **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`).
 
-Any regular file under 200 MB can be shared. Multiple files and folders are rejected.
+ClipQR shares one regular file at a time. Local sharing supports up to 200 MiB. Internet sharing supports up to 2 GB, subject to the [upload hosts' limits](#internet-sharing).
 
 ## GNOME Shell extension
 
 ### Requirements
 
-GNOME Shell 45–51 (recent Fedora). NetworkManager (`nmcli`) is required for **Share Wi-Fi**. A firewall that blocks inbound high TCP ports will stop the phone from downloading a shared file.
+GNOME Shell 45–51 (recent Fedora). NetworkManager (`nmcli`) is required for **Share Wi-Fi**. The extension uses `curl` for **Share over the internet…**. Local sharing needs an inbound TCP connection; internet sharing only needs outbound HTTPS.
 
 ### Install
 
@@ -60,7 +60,7 @@ Clipboard text:
 
 Copy a file:
 
-1. Copy a single regular file under 200 MB.
+1. Copy a single regular file up to 200 MiB.
 2. Click the QR icon in the top bar. ClipQR makes a QR the same way it does for clipboard text.
 3. Scan the code with a phone on the same Wi-Fi. The share link serves the file. There is no download button.
 
@@ -69,8 +69,14 @@ Copying more than one file, or copying a folder, does not make a file QR.
 Share a file:
 
 1. Click the QR icon in the top bar.
-2. Choose **Share a file…** and pick one regular file under 200 MB.
+2. Choose **Share a file…** and pick one regular file up to 200 MiB.
 3. Scan the code with a phone on the same Wi-Fi. Close the popup to stop sharing.
+
+Share a file over the internet:
+
+1. Click the QR icon, choose **Share over the internet…**, and pick a file.
+2. Wait for the upload. ClipQR tries the next eligible host if one fails.
+3. Scan the QR code from either network. The link opens the file or the host's download page. Closing the popup after upload does not revoke the link.
 
 Share Wi-Fi:
 
@@ -132,6 +138,7 @@ python3 ./clipqr --text "https://example.com"
 python3 ./clipqr "https://example.com"
 python3 ./clipqr --file ./document.pdf
 python3 ./clipqr ./document.pdf
+python3 ./clipqr --online ./document.pdf
 python3 ./clipqr --wifi
 ```
 
@@ -140,6 +147,8 @@ python3 ./clipqr --wifi
 If the argument is an existing file path, `clipqr` shares that file. Otherwise it treats the argument as text.
 
 To share a file, leave the command running. Scan the terminal QR from a phone on the same Wi-Fi. The printed link serves the file directly, with no download button. Press Ctrl+C to stop.
+
+For internet sharing, use `--online` with a file path, with `--file`, or by itself after copying one file. ClipQR prints the host, QR code and link, then exits. The standalone command uses Python's standard library and does not require `curl`.
 
 `python3 ./clipqr --wifi` shows a QR for the Wi-Fi this device is using. If it is not on Wi-Fi, or the password cannot be read, `clipqr` prints a short error instead of a QR.
 
@@ -155,7 +164,7 @@ clipqr --wifi
 ### Wayland, including Hyprland
 
 1. Install `wl-clipboard`.
-2. Copy text, or copy one regular file under 200 MB.
+2. Copy text, or copy one regular file up to 200 MiB.
 3. Open a terminal and run `python3 ./clipqr` or `clipqr`.
 4. Scan the terminal QR with a phone.
 
@@ -171,7 +180,7 @@ python3 ./clipqr --file ~/document.pdf
 ### X11
 
 1. Install `xclip`.
-2. Copy text, or copy one regular file under 200 MB.
+2. Copy text, or copy one regular file up to 200 MiB.
 3. Open a terminal and run `python3 ./clipqr` or `clipqr`.
 4. Scan the terminal QR with a phone.
 
@@ -206,6 +215,7 @@ python .\clipqr --text "https://example.com"
 python .\clipqr "https://example.com"
 python .\clipqr --file .\document.pdf
 python .\clipqr .\document.pdf
+python .\clipqr --online .\document.pdf
 python .\clipqr --wifi
 ```
 
@@ -221,7 +231,7 @@ py -3 .\clipqr
 
 To copy a file, select it in File Explorer and press Ctrl+C. Then run `python .\clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link serves the file directly, with no download button.
 
-If Windows Firewall asks about Python, allow access on private networks so the phone can download the file.
+If Windows Firewall asks about Python, allow access on private networks for local sharing. Use `python .\clipqr --online .\document.pdf` to share over the internet, or run `python .\clipqr --online` after copying one file.
 
 You can also copy `clipqr` to a folder on PATH and run `python clipqr`.
 
@@ -259,6 +269,7 @@ python3 ./clipqr --text "https://example.com"
 python3 ./clipqr "https://example.com"
 python3 ./clipqr --file ./document.pdf
 python3 ./clipqr ./document.pdf
+python3 ./clipqr --online ./document.pdf
 python3 ./clipqr --wifi
 ```
 
@@ -268,7 +279,7 @@ python3 ./clipqr --wifi
 
 To copy a file, select it in Finder and press Command-C. Then run `python3 ./clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link serves the file directly, with no download button.
 
-If macOS asks whether Terminal or Python can accept incoming connections, allow it so the phone can download the file.
+If macOS asks whether Terminal or Python can accept incoming connections, allow it for local sharing. Use `python3 ./clipqr --online ./document.pdf` to share over the internet, or run `python3 ./clipqr --online` after copying one file.
 
 You can also copy `clipqr` onto your `PATH`:
 
@@ -288,14 +299,40 @@ python3 ./clipqr --text "hello from Mac"
 python3 ./clipqr --file ~/document.pdf
 ```
 
-### Limits
+## Internet sharing
+
+ClipQR tries larger-capacity hosts first, then smaller ones. The order within each size tier is based on small upload and download probes; speeds vary by network. ClipQR skips hosts whose size or file-type limits don't fit and stops at the first successful upload. A large file may have only one eligible host.
+
+| Order | Host | Maximum used by ClipQR | Retention | QR opens |
+| --- | --- | --- | --- | --- |
+| 1 | [Frisk](https://frisk.page/) | 2 GB/file; 4 GB per 24 hours | First download within 24 hours; retention can extend after that | File |
+| 2 | [Gofile](https://gofile.io/) | 1 GB | 10 days of inactivity | Download page |
+| 3 | [Catbox](https://catbox.moe/) | 200 MB; GIFs 20 MB; excludes `.exe`, `.scr`, `.cpl`, `.doc*` and `.jar` | Two years of inactivity for anonymous uploads | File |
+| 4 | [qu.ax](https://qu.ax/) | 256 MB; supported media formats, archives, PDF and TXT | About 30 days by default | Download page |
+| 5 | [CYX](https://share.cyx.su/) | 125 MiB | Not stated | File |
+| 6 | [Tmpfiles](https://tmpfiles.org/) | 100 MB | 24 hours | Download page |
+| 7 | [Stow](https://stow.im/) | 110 MiB | Not stated | File |
+| 8 | [616169.xyz](https://616169.xyz/) | 50 MB | Not stated | File |
+
+Internet sharing sends your file over HTTPS to a third-party service. Anyone with the link can access the file. Pressing Ctrl+C or closing the menu stops an upload in progress, but it cannot remove any copy a host has already accepted. Use the local option for files you don't want to upload.
+
+## Limits
 
 - Wayland clipboard access needs `wl-paste` and a session with `WAYLAND_DISPLAY` set. Some compositors restrict clipboard tools.
 - X11 clipboard access needs `xclip` or `xsel`.
 - Windows clipboard access uses PowerShell `Get-Clipboard`. Copied files from Explorer need `Get-Clipboard -Format FileDropList`, which Windows 10 and later provide.
 - macOS clipboard text uses `pbpaste`. Copied files use `osascript` to read the pasteboard.
-- File sharing only works on the same Wi-Fi or LAN. A firewall that blocks the temporary TCP port will stop the download.
+- Local file sharing works on the same Wi-Fi or LAN. A firewall that blocks the temporary TCP port will stop a local download. Internet sharing requires both devices to be able to reach the upload provider.
 - The terminal QR needs a UTF-8 terminal with a font that can draw block characters. On Windows, use Windows Terminal.
 - Very long clipboard text may be too large for a QR code. Pass a shorter string, or share a file instead.
-- Copying more than one file, or copying a folder, does not make a file QR. The 200 MB file size limit still applies.
+- Copying more than one file, or copying a folder, does not make a file QR.
 - **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`). If this device is not on Wi-Fi, or the password cannot be read, ClipQR shows a short error instead of a QR.
+
+## Development tests
+
+```bash
+python3 -B -m unittest discover -s tests -v
+node --experimental-vm-modules --test tests/test_gnome_online.mjs
+```
+
+Use `py -3` in place of `python3` on Windows if needed. These tests run offline; the Node suite replaces GNOME APIs with test doubles.
