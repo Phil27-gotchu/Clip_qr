@@ -1429,7 +1429,7 @@ def upload_catbox(upload: OnlineUpload) -> str:
         value = data.decode("ascii").strip()
     except UnicodeError as error:
         raise OnlineProviderError("invalid upload response") from error
-    return online_link(value, "files.catbox.moe", r"/[A-Za-z0-9]{6}\.[A-Za-z0-9_-]{1,32}")
+    return online_link(value, "files.catbox.moe", r"/[A-Za-z0-9]{6}(?:\.[A-Za-z0-9_-]{1,32})?")
 
 
 def upload_cyx(upload: OnlineUpload) -> str:
