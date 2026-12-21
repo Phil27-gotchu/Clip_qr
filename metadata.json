@@ -3,6 +3,6 @@
   "uuid": "clipqr@phil27-gotchu",
   "description": "Make a QR code for clipboard text, a local or internet file share, or the current Wi-Fi login.",
   "url": "https://github.com/Phil27-gotchu/clip_qr",
-  "version": 15,
+  "version": 16,
   "shell-version": ["45", "46", "47", "48", "49", "50", "51"]
 }

@@ -42,6 +42,7 @@ const MAX_ONLINE_BYTES = 2_000_000_000;
 const MAX_UPLOAD_RESPONSE = 64 * 1024;
 const CYX_CHUNK_BYTES = 50 * 1024 * 1024;
 const STOW_CHUNK_BYTES = 25 * 1024 * 1024;
+const SHARE_TOKEN_BYTES = 16;
 const SHARE_FILE_PATH = /^\/[a-z0-9_-]{1,128}(?:\.[a-z0-9_-]{1,32})*$/i;
 const UPLOAD_FILE_ATTRIBUTES = [
   'standard::type', 'standard::size', 'standard::display-name', 'access::can-read', 'id::file',
@@ -105,6 +106,25 @@ function getLanIPv4() {
 
 function randomToken() {
   return GLib.uuid_string_random().replaceAll('-', '').slice(0, 16);
+}
+
+function shareToken() {
+  const bytes = new Uint8Array(SHARE_TOKEN_BYTES);
+  let offset = 0;
+  const stream = Gio.File.new_for_path('/dev/urandom').read(null);
+  try {
+    while (offset < SHARE_TOKEN_BYTES) {
+      const chunk = stream.read_bytes(SHARE_TOKEN_BYTES - offset, null);
+      const size = chunk.get_size();
+      if (!size)
+        throw new Error('Could not generate a share token.');
+      bytes.set(chunk.get_data().subarray(0, size), offset);
+      offset += size;
+    }
+  } finally {
+    stream.close(null);
+  }
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 function encodeFilename(name) {
@@ -1328,7 +1348,14 @@ const Indicator = GObject.registerClass(
 
       const filename = info.get_display_name() || 'download';
       const mime = info.get_content_type() || 'application/octet-stream';
-      const token = randomToken();
+      let token;
+      try {
+        token = shareToken();
+      } catch (error) {
+        console.warn('ClipQR: could not generate a share token');
+        this._showFileError(_('Could not start the local file server.'));
+        return;
+      }
       const requestPath = `/${token}`;
 
       const server = new Soup.Server();
@@ -1381,14 +1408,15 @@ const Indicator = GObject.registerClass(
 
     _handleShareRequest(msg, path) {
       const share = this._share;
-      const method = msg.get_method();
-      if (method !== 'GET' && method !== 'HEAD') {
-        msg.set_status(Soup.Status.METHOD_NOT_ALLOWED, null);
+      const requestPath = String(path ?? '').split('?', 1)[0];
+      if (!share || requestPath !== share.requestPath) {
+        msg.set_status(Soup.Status.NOT_FOUND, null);
         return;
       }
 
-      if (!share || path !== share.requestPath) {
-        msg.set_status(Soup.Status.NOT_FOUND, null);
+      const method = msg.get_method();
+      if (method !== 'GET' && method !== 'HEAD') {
+        msg.set_status(Soup.Status.METHOD_NOT_ALLOWED, null);
         return;
       }
 

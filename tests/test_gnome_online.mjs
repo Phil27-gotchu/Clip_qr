@@ -406,3 +406,175 @@ test('closing the GNOME menu cancels the active upload and terminates curl', asy
   assert.ok(exited);
   assert.equal(onCancel, undefined);
 });
+
+function urandomFile(bytes) {
+  let offset = 0;
+  return {
+    read() {
+      return {
+        read_bytes(count) {
+          const slice = bytes.slice(offset, offset + count);
+          offset += slice.length;
+          return {
+            get_size: () => slice.length,
+            get_data: () => slice,
+          };
+        },
+        close() {},
+      };
+    },
+  };
+}
+
+function fakeShareMessage(method) {
+  const headers = {
+    contentType: null,
+    length: null,
+    appended: [],
+    set_content_type(value) { this.contentType = value; },
+    set_content_length(value) { this.length = value; },
+    append(name, value) { this.appended.push([name, value]); },
+  };
+  const body = {chunks: [], append_bytes(bytes) { this.chunks.push(bytes); }};
+  return {
+    status: null,
+    headers,
+    body,
+    get_method: () => method,
+    set_status(code) { this.status = code; },
+    get_response_headers: () => headers,
+    get_response_body: () => body,
+  };
+}
+
+test('GNOME shareToken reads 16 urandom bytes as lowercase hex', async () => {
+  const fixture = Uint8Array.from({length: 16}, (_, index) => index);
+  const {shareToken} = await loadExtension({
+    exports: ['shareToken'],
+    mocks: {
+      'gi://Gio': {default: {
+        File: {
+          new_for_uri: uri => ({uri}),
+          new_for_path(path) {
+            assert.equal(path, '/dev/urandom');
+            return urandomFile(fixture);
+          },
+        },
+      }},
+    },
+  });
+  assert.equal(shareToken(), '000102030405060708090a0b0c0d0e0f');
+});
+
+test('GNOME local share puts the 128-bit token in the URL and QR', async () => {
+  const fixture = Uint8Array.from({length: 16}, (_, index) => 0xa0 + index);
+  const token = 'a0a1a2a3a4a5a6a7a8a9aaabacadaeaf';
+  const handlers = [];
+  const {Indicator} = await loadExtension({
+    mocks: {
+      'gi://Gio': {default: {
+        FileQueryInfoFlags: {NONE: 0},
+        FileType: {REGULAR: 1},
+        SubprocessFlags: {STDOUT_PIPE: 1},
+        File: {
+          new_for_uri: uri => ({uri}),
+          new_for_path(path) {
+            assert.equal(path, '/dev/urandom');
+            return urandomFile(fixture);
+          },
+        },
+        Subprocess: {
+          new() {
+            return {
+              communicate_utf8: () => [true, '2: wlan0    inet 192.168.1.20/24 brd 192.168.1.255 scope global wlan0\n'],
+              get_successful: () => true,
+            };
+          },
+        },
+        InetAddress: {new_from_string: ip => ip},
+        InetSocketAddress: {new: (inet, port) => ({inet, port})},
+      }},
+      'gi://Soup?version=3.0': {default: {
+        Server: class {
+          add_handler(path, handler) { handlers.push([path, handler]); }
+          listen() {}
+          get_uris() { return [{get_port: () => 34567, unref() {}}]; }
+          disconnect() {}
+        },
+        Status: {OK: 200, NOT_FOUND: 404, METHOD_NOT_ALLOWED: 405, INTERNAL_SERVER_ERROR: 500},
+      }},
+    },
+  });
+  const indicator = new Indicator();
+  indicator.menu = {isOpen: true};
+  indicator._qrRevision = 0;
+  indicator._resetViews = () => {};
+  const shown = [];
+  indicator._setStatus = text => shown.push(['status', text]);
+  indicator._setUrl = text => shown.push(['url', text]);
+  indicator._showQrText = text => shown.push(['qr', text]);
+  const file = {
+    query_info() {
+      return {
+        get_file_type: () => 1,
+        get_size: () => 12,
+        get_display_name: () => 'secret sample.txt',
+        get_content_type: () => 'text/plain',
+      };
+    },
+    load_bytes: () => [{payload: true}],
+  };
+
+  await indicator._startShare(file);
+
+  const url = 'http://192.168.1.20:34567/' + token;
+  assert.equal(indicator._share.url, url);
+  assert.equal(indicator._share.requestPath, `/${token}`);
+  assert.deepEqual(shown, [
+    ['status', 'secret sample.txt'],
+    ['url', url],
+    ['qr', url],
+  ]);
+  assert.equal(handlers.length, 1);
+  assert.equal(handlers[0][0], '/');
+
+  const serve = path => {
+    const msg = fakeShareMessage('GET');
+    indicator._handleShareRequest(msg, path);
+    return msg;
+  };
+  assert.equal(serve(`/${token}`).status, 200);
+  for (const path of ['/', '/index.html', '/secret sample.txt', '/secret%20sample.txt', `/${token}/`, `/${token}.txt`, '/ffffffffffffffffffffffffffffffff'])
+    assert.equal(serve(path).status, 404, path);
+});
+
+test('GNOME online share keeps the provider URL without adding a local token', async () => {
+  const replies = new Map([
+    ['https://frisk.page/api/files/upload', '{"file_url":"https://frisk.page/f/test123"}\n200'],
+  ]);
+  const attempts = [];
+  const {uploadOnline} = await loadExtension({
+    exports: ['uploadOnline'],
+    mocks: curlMocks(replies, attempts),
+  });
+  const info = {
+    get_size: () => 23,
+    get_file_type: () => 1,
+    has_attribute: () => false,
+    get_attribute_as_string: () => 'unchanged',
+  };
+  const file = {
+    get_basename: () => 'sample.txt',
+    query_info_async(_attrs, _flags, _priority, _cancellable, callback) {
+      callback(this, info);
+    },
+    query_info_finish: result => result,
+  };
+  const cancellation = {
+    is_cancelled: () => false,
+    connect: () => 1,
+    disconnect() {},
+  };
+  const result = await uploadOnline(file, '/tmp/sample.txt', info, 'fake curl', cancellation, () => {});
+  assert.equal(result.url, 'https://frisk.page/f/test123');
+});
