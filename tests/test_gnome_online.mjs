@@ -165,6 +165,9 @@ test('GNOME provider order, limits and file filters', async () => {
   assert.equal(catbox.accepts(20_000_000, 'sample.gif'), true);
   assert.equal(catbox.accepts(20_000_001, 'sample.gif'), false);
   assert.equal(catbox.accepts(1, 'sample.exe'), false);
+  assert.equal(catbox.path.test('/abc123'), true);
+  assert.equal(catbox.path.test('/abc123.txt'), true);
+  assert.equal(catbox.path.test('/abc123/extra'), false);
 });
 
 async function assertChunkUpload({name, url, chunkSize, pending, completed, expectedFields}) {

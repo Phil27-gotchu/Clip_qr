@@ -261,6 +261,16 @@ class ProviderLimitTests(unittest.TestCase):
         self.assertIsNone(clipqr.online_provider_skip("qu.ax", 256_000_000, "archive.TAR.GZ", 123))
         self.assertIsNotNone(clipqr.online_provider_skip("qu.ax", 256_000_000, "file.bin", 123))
 
+    def test_catbox_accepts_share_url_with_or_without_extension(self):
+        upload = Mock()
+        upload.post.return_value = b"https://files.catbox.moe/abc123\n"
+        self.assertEqual(clipqr.upload_catbox(upload), "https://files.catbox.moe/abc123")
+        upload.post.return_value = b"https://files.catbox.moe/abc123.txt\n"
+        self.assertEqual(clipqr.upload_catbox(upload), "https://files.catbox.moe/abc123.txt")
+        upload.post.return_value = b"https://files.catbox.moe/abc123/extra"
+        with self.assertRaises(clipqr.OnlineProviderError):
+            clipqr.upload_catbox(upload)
+
     def test_cyx_makes_ordered_50_mib_chunks_without_large_fixture(self):
         size = 125 * 1024 * 1024
         upload = Mock(size=size)

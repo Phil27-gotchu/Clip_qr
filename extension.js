@@ -448,7 +448,7 @@ const ONLINE_PROVIDERS = [
   },
   {
     name: 'Catbox', maxBytes: 200_000_000, host: 'files.catbox.moe',
-    path: /^\/[a-z0-9]{6}\.[a-z0-9_-]{1,32}$/i,
+    path: /^\/[a-z0-9]{6}(?:\.[a-z0-9_-]{1,32})?$/i,
     accepts: (size, filename) => !/\.(?:exe|scr|cpl|doc[^.]*|jar)$/.test(filename) &&
       (!filename.endsWith('.gif') || size <= 20_000_000),
     retention: () => _('Kept for two years of inactivity on Catbox.'),
