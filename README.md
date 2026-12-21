@@ -19,13 +19,28 @@ GNOME Shell 45–51 (recent Fedora). A firewall that blocks inbound high TCP por
 
 ### Install
 
-Install from a zip:
+The extension files in this repository are `metadata.json`, `extension.js`, `resources/qr-code-symbolic.svg`, and `vendor/qrcode.js`. The UUID is `clipqr@phil27-gotchu`.
+
+If you have `clipqr@phil27-gotchu.shell-extension.zip`, install from that zip. From the folder that contains the zip:
 
 ```bash
-gnome-extensions install clipqr@phil27-gotchu.shell-extension.zip
+gnome-extensions install --force ./clipqr@phil27-gotchu.shell-extension.zip
 ```
 
-Or copy the `clipqr@phil27-gotchu` folder into `~/.local/share/gnome-shell/extensions/`.
+If you cloned this repository, pack those extension files into a zip, then install it. From the repository root:
+
+```bash
+gnome-extensions pack --force --extra-source=vendor --extra-source=resources .
+gnome-extensions install --force ./clipqr@phil27-gotchu.shell-extension.zip
+```
+
+You can also copy the repository files into the GNOME extensions directory. From the repository root:
+
+```bash
+mkdir -p ~/.local/share/gnome-shell/extensions/clipqr@phil27-gotchu
+cp metadata.json extension.js ~/.local/share/gnome-shell/extensions/clipqr@phil27-gotchu/
+cp -a resources vendor ~/.local/share/gnome-shell/extensions/clipqr@phil27-gotchu/
+```
 
 Enable the extension:
 
