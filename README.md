@@ -323,6 +323,7 @@ Internet sharing sends your file over HTTPS to a third-party service. Anyone wit
 - Windows clipboard access uses PowerShell `Get-Clipboard`. Copied files from Explorer need `Get-Clipboard -Format FileDropList`, which Windows 10 and later provide.
 - macOS clipboard text uses `pbpaste`. Copied files use `osascript` to read the pasteboard.
 - Local file sharing works on the same Wi-Fi or LAN. A firewall that blocks the temporary TCP port will stop a local download. Internet sharing requires both devices to be able to reach the upload provider.
+- Each local share uses a new random download link. Anyone with the link can download the file while sharing is active. Local links use HTTP, so the link and file are not encrypted in transit.
 - The terminal QR needs a UTF-8 terminal with a font that can draw block characters. On Windows, use Windows Terminal.
 - Very long clipboard text may be too large for a QR code. Pass a shorter string, or share a file instead.
 - Copying more than one file, or copying a folder, does not make a file QR.
