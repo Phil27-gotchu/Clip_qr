@@ -1,7 +1,7 @@
 {
   "name": "ClipQR",
   "uuid": "clipqr@phil27-gotchu",
-  "description": "Make a QR code for clipboard text, a local or internet file share, or the current Wi-Fi login.\n\nClipboard access: this extension reads the clipboard when you open its menu. Copied text is shown as a QR code on your screen. If you copied a single file, opening the menu shares that file on your local network until the menu closes. Clipboard contents are never uploaded to the internet; internet sharing only sends a file you pick yourself.",
+  "description": "Make a QR code for clipboard text, a local or internet file share, or the current Wi-Fi login.\n\nClipboard access: this extension reads the clipboard when you open its menu. Copied text is shown as a QR code on your screen. If you copied a single file, or a file: link to one, opening the menu shares that file on your local network until you close the menu. If you open the file chooser from the menu, sharing continues while the chooser is open. Clipboard contents are never uploaded to the internet; internet sharing only sends a file you pick yourself.",
   "url": "https://github.com/Phil27-gotchu/clip_qr",
   "version": 16,
   "shell-version": ["45", "46", "47", "48", "49", "50", "51"]
