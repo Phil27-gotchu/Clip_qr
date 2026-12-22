@@ -128,7 +128,29 @@ function shareToken() {
 }
 
 function encodeFilename(name) {
-  return encodeURIComponent(name).replaceAll("'", '%27');
+  return encodeURIComponent(name).replace(/[!'()*]/g, ch =>
+    `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+function sanitizeShareFilename(name) {
+  const cleaned = String(name || '').replace(/["\\\u0000-\u001f\u007f]/g, '_').trim();
+  return cleaned || 'download';
+}
+
+function asciiShareFilename(name) {
+  const ascii = sanitizeShareFilename(name).replace(/[^\x20-\x7e]/g, '_');
+  return ascii || 'download';
+}
+
+function shareMimeType(contentType) {
+  if (!contentType)
+    return 'application/octet-stream';
+  return Gio.content_type_get_mime_type(contentType) || 'application/octet-stream';
+}
+
+function shareContentDisposition(name) {
+  const safe = sanitizeShareFilename(name);
+  return `attachment; filename="${asciiShareFilename(safe)}"; filename*=UTF-8''${encodeFilename(safe)}`;
 }
 
 class UploadFileError extends Error {}
@@ -1347,7 +1369,7 @@ const Indicator = GObject.registerClass(
       }
 
       const filename = info.get_display_name() || 'download';
-      const mime = info.get_content_type() || 'application/octet-stream';
+      const contentType = info.get_content_type();
       let token;
       try {
         token = shareToken();
@@ -1394,7 +1416,7 @@ const Indicator = GObject.registerClass(
         server,
         file,
         filename,
-        mime,
+        contentType,
         size,
         requestPath,
         url,
@@ -1422,16 +1444,13 @@ const Indicator = GObject.registerClass(
       }
 
       const headers = msg.get_response_headers();
-      const dispositionType = share.mime === 'application/pdf' ? 'inline' : 'attachment';
-      headers.set_content_type(share.mime, null);
-      headers.append(
-        'Content-Disposition',
-        `${dispositionType}; filename="${share.filename.replaceAll('"', '')}"; filename*=UTF-8''${encodeFilename(share.filename)}`,
-      );
+      headers.set_content_type(shareMimeType(share.contentType), null);
+      headers.append('Content-Disposition', shareContentDisposition(share.filename));
+      headers.append('X-Content-Type-Options', 'nosniff');
       headers.append('Cache-Control', 'no-store');
+      headers.set_content_length(share.size);
 
       if (method === 'HEAD') {
-        headers.set_content_length(share.size);
         msg.set_status(Soup.Status.OK, null);
         return;
       }
