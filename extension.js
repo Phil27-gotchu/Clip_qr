@@ -1416,6 +1416,7 @@ const Indicator = GObject.registerClass(
 
       const method = msg.get_method();
       if (method !== 'GET' && method !== 'HEAD') {
+        msg.get_response_headers().append('Allow', 'GET, HEAD');
         msg.set_status(Soup.Status.METHOD_NOT_ALLOWED, null);
         return;
       }

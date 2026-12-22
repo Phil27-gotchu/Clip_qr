@@ -1002,29 +1002,29 @@ class ShareHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args) -> None:  # noqa: A003
         return
 
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+
+        request_path = self.path.split("?", 1)[0]
+        if request_path != self.server.share_path:
+            self.send_error(404)
+            return False
+        if self.command not in ("GET", "HEAD"):
+            self.send_response(405)
+            self.send_header("Allow", "GET, HEAD")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return False
+        return True
+
     def do_HEAD(self) -> None:  # noqa: N802
         self._serve(body=False)
 
     def do_GET(self) -> None:  # noqa: N802
         self._serve(body=True)
 
-    def do_POST(self) -> None:  # noqa: N802
-        self._serve(body=False)
-
-    def do_PUT(self) -> None:  # noqa: N802
-        self._serve(body=False)
-
-    def do_DELETE(self) -> None:  # noqa: N802
-        self._serve(body=False)
-
     def _serve(self, body: bool) -> None:
-        request_path = self.path.split("?", 1)[0]
-        if request_path != self.server.share_path:
-            self.send_error(404)
-            return
-        if self.command not in ("GET", "HEAD"):
-            self.send_error(405)
-            return
         path = self.server.file_path
         size = self.server.file_size
         mime = self.server.file_mime

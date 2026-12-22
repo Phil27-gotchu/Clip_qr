@@ -407,20 +407,20 @@ test('closing the GNOME menu cancels the active upload and terminates curl', asy
   assert.equal(onCancel, undefined);
 });
 
-function urandomFile(bytes) {
+function urandomFile(bytes, maxRead = bytes.length, onClose = () => {}) {
   let offset = 0;
   return {
     read() {
       return {
         read_bytes(count) {
-          const slice = bytes.slice(offset, offset + count);
+          const slice = bytes.slice(offset, offset + Math.min(count, maxRead));
           offset += slice.length;
           return {
             get_size: () => slice.length,
             get_data: () => slice,
           };
         },
-        close() {},
+        close: onClose,
       };
     },
   };
@@ -447,8 +447,9 @@ function fakeShareMessage(method) {
   };
 }
 
-test('GNOME shareToken reads 16 urandom bytes as lowercase hex', async () => {
+test('GNOME shareToken reads 16 urandom bytes as lowercase hex, including short reads', async () => {
   const fixture = Uint8Array.from({length: 16}, (_, index) => index);
+  let closed = false;
   const {shareToken} = await loadExtension({
     exports: ['shareToken'],
     mocks: {
@@ -457,13 +458,31 @@ test('GNOME shareToken reads 16 urandom bytes as lowercase hex', async () => {
           new_for_uri: uri => ({uri}),
           new_for_path(path) {
             assert.equal(path, '/dev/urandom');
-            return urandomFile(fixture);
+            return urandomFile(fixture, 5, () => { closed = true; });
           },
         },
       }},
     },
   });
   assert.equal(shareToken(), '000102030405060708090a0b0c0d0e0f');
+  assert.equal(closed, true);
+});
+
+test('GNOME shareToken closes the random stream and fails if it cannot read enough bytes', async () => {
+  let closed = false;
+  const {shareToken} = await loadExtension({
+    exports: ['shareToken'],
+    mocks: {
+      'gi://Gio': {default: {
+        File: {
+          new_for_uri: uri => ({uri}),
+          new_for_path: () => urandomFile(Uint8Array.of(1), 1, () => { closed = true; }),
+        },
+      }},
+    },
+  });
+  assert.throws(shareToken, /Could not generate a share token/);
+  assert.equal(closed, true);
 });
 
 test('GNOME local share puts the 128-bit token in the URL and QR', async () => {
@@ -538,14 +557,29 @@ test('GNOME local share puts the 128-bit token in the URL and QR', async () => {
   assert.equal(handlers.length, 1);
   assert.equal(handlers[0][0], '/');
 
-  const serve = path => {
-    const msg = fakeShareMessage('GET');
-    indicator._handleShareRequest(msg, path);
+  const serve = (path, method = 'GET') => {
+    const msg = fakeShareMessage(method);
+    handlers[0][1](null, msg, path);
     return msg;
   };
-  assert.equal(serve(`/${token}`).status, 200);
+  const get = serve(`/${token}`);
+  assert.equal(get.status, 200);
+  assert.deepEqual(get.body.chunks, [{payload: true}]);
+  const head = serve(`/${token}`, 'HEAD');
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.length, 12);
+  assert.deepEqual(head.body.chunks, []);
+
   for (const path of ['/', '/index.html', '/secret sample.txt', '/secret%20sample.txt', `/${token}/`, `/${token}.txt`, '/ffffffffffffffffffffffffffffffff'])
     assert.equal(serve(path).status, 404, path);
+
+  for (const method of ['POST', 'OPTIONS', 'PATCH']) {
+    assert.equal(serve('/', method).status, 404, method);
+    const denied = serve(`/${token}`, method);
+    assert.equal(denied.status, 405, method);
+    assert.deepEqual(denied.headers.appended, [['Allow', 'GET, HEAD']]);
+    assert.deepEqual(denied.body.chunks, []);
+  }
 });
 
 test('GNOME online share keeps the provider URL without adding a local token', async () => {
