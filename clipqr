@@ -27,7 +27,7 @@ from http.client import HTTPException, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import BinaryIO, Iterator
-from urllib.parse import unquote, urlparse, urlsplit
+from urllib.parse import quote, unquote, urlparse, urlsplit
 
 MAX_SHARE_BYTES = 200 * 1024 * 1024
 MAX_ONLINE_BYTES = 2_000_000_000
@@ -996,6 +996,25 @@ def validate_share_file(path: Path, online: bool = False) -> tuple[Path, int, st
     return path, size, mime
 
 
+def sanitize_share_filename(name: str) -> str:
+    cleaned = "".join(
+        "_" if ch in '"\\' or ord(ch) < 32 or ord(ch) == 127 else ch
+        for ch in (name or "")
+    ).strip()
+    return cleaned or "download"
+
+
+def ascii_share_filename(name: str) -> str:
+    ascii_name = "".join(ch if 32 <= ord(ch) <= 126 else "_" for ch in sanitize_share_filename(name))
+    return ascii_name or "download"
+
+
+def share_content_disposition(name: str) -> str:
+    safe = sanitize_share_filename(name)
+    encoded = quote(safe, safe="")
+    return f'attachment; filename="{ascii_share_filename(safe)}"; filename*=UTF-8\'\'{encoded}'
+
+
 class ShareHandler(BaseHTTPRequestHandler):
     server: "ShareServer"
 
@@ -1027,15 +1046,11 @@ class ShareHandler(BaseHTTPRequestHandler):
     def _serve(self, body: bool) -> None:
         path = self.server.file_path
         size = self.server.file_size
-        mime = self.server.file_mime
-        filename = path.name.replace('"', "")
-        disposition = "inline" if mime == "application/pdf" else "attachment"
+        mime = self.server.file_mime or "application/octet-stream"
         self.send_response(200)
         self.send_header("Content-Type", mime)
-        self.send_header(
-            "Content-Disposition",
-            f'{disposition}; filename="{filename}"',
-        )
+        self.send_header("Content-Disposition", share_content_disposition(path.name))
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(size))
         self.end_headers()

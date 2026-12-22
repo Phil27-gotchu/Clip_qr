@@ -502,6 +502,7 @@ test('GNOME local share puts the 128-bit token in the URL and QR', async () => {
             return urandomFile(fixture);
           },
         },
+        content_type_get_mime_type: value => value === 'text/plain' ? 'text/plain' : null,
         Subprocess: {
           new() {
             return {
@@ -611,4 +612,123 @@ test('GNOME online share keeps the provider URL without adding a local token', a
   };
   const result = await uploadOnline(file, '/tmp/sample.txt', info, 'fake curl', cancellation, () => {});
   assert.equal(result.url, 'https://frisk.page/f/test123');
+});
+
+test('GNOME local share forces a download with the real filename', async () => {
+  const fixture = Uint8Array.from({length: 16}, (_, index) => index);
+  const {Indicator} = await loadExtension({
+    mocks: {
+      'gi://Gio': {default: {
+        FileQueryInfoFlags: {NONE: 0},
+        FileType: {REGULAR: 1},
+        SubprocessFlags: {STDOUT_PIPE: 1},
+        File: {
+          new_for_uri: uri => ({uri}),
+          new_for_path(path) {
+            assert.equal(path, '/dev/urandom');
+            return urandomFile(fixture);
+          },
+        },
+        content_type_get_mime_type: value => value === 'application/pdf' ? 'application/pdf' : null,
+        Subprocess: {
+          new() {
+            return {
+              communicate_utf8: () => [true, '2: wlan0    inet 192.168.1.20/24 brd 192.168.1.255 scope global wlan0\n'],
+              get_successful: () => true,
+            };
+          },
+        },
+        InetAddress: {new_from_string: ip => ip},
+        InetSocketAddress: {new: (inet, port) => ({inet, port})},
+      }},
+      'gi://Soup?version=3.0': {default: {
+        Server: class {
+          add_handler() {}
+          listen() {}
+          get_uris() { return [{get_port: () => 34567, unref() {}}]; }
+          disconnect() {}
+        },
+        Status: {OK: 200, NOT_FOUND: 404, METHOD_NOT_ALLOWED: 405, INTERNAL_SERVER_ERROR: 500},
+      }},
+    },
+  });
+  const indicator = new Indicator();
+  indicator.menu = {isOpen: true};
+  indicator._qrRevision = 0;
+  indicator._resetViews = () => {};
+  indicator._setStatus = () => {};
+  indicator._setUrl = () => {};
+  indicator._showQrText = () => {};
+  const file = {
+    query_info() {
+      return {
+        get_file_type: () => 1,
+        get_size: () => 24,
+        get_display_name: () => 'report "final".pdf',
+        get_content_type: () => 'application/pdf',
+      };
+    },
+    load_bytes: () => [{payload: true}],
+  };
+
+  await indicator._startShare(file);
+
+  const tokenPath = indicator._share.requestPath;
+  assert.equal(tokenPath, '/000102030405060708090a0b0c0d0e0f');
+  assert.equal(indicator._share.url.endsWith(tokenPath), true);
+  assert.equal(indicator._share.url.includes('report'), false);
+
+  const msg = fakeShareMessage('GET');
+  indicator._handleShareRequest(msg, tokenPath);
+  assert.equal(msg.status, 200);
+  assert.equal(msg.headers.contentType, 'application/pdf');
+  assert.equal(msg.headers.length, 24);
+  assert.deepEqual(msg.headers.appended, [
+    ['Content-Disposition', 'attachment; filename="report _final_.pdf"; filename*=UTF-8\'\'report%20_final_.pdf'],
+    ['X-Content-Type-Options', 'nosniff'],
+    ['Cache-Control', 'no-store'],
+  ]);
+  assert.deepEqual(msg.body.chunks, [{payload: true}]);
+
+  const head = fakeShareMessage('HEAD');
+  indicator._handleShareRequest(head, tokenPath);
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.length, 24);
+  assert.equal(head.body.chunks.length, 0);
+
+  for (const path of ['/', '/index.html', '/report "final".pdf']) {
+    const missing = fakeShareMessage('GET');
+    indicator._handleShareRequest(missing, path);
+    assert.equal(missing.status, 404, path);
+  }
+});
+
+test('GNOME share MIME falls back to application/octet-stream', async () => {
+  const {shareMimeType, shareContentDisposition} = await loadExtension({
+    exports: ['shareMimeType', 'shareContentDisposition'],
+    mocks: {
+      'gi://Gio': {default: {
+        File: {new_for_uri: uri => ({uri})},
+        content_type_get_mime_type: () => null,
+      }},
+    },
+  });
+  assert.equal(shareMimeType(null), 'application/octet-stream');
+  assert.equal(shareMimeType('unknown/type'), 'application/octet-stream');
+  assert.equal(
+    shareContentDisposition('café\\notes.txt'),
+    'attachment; filename="caf__notes.txt"; filename*=UTF-8\'\'caf%C3%A9_notes.txt',
+  );
+  assert.equal(
+    shareContentDisposition('file (1)*!.txt'),
+    'attachment; filename="file (1)*!.txt"; filename*=UTF-8\'\'file%20%281%29%2A%21.txt',
+  );
+  assert.equal(
+    shareContentDisposition('   '),
+    'attachment; filename="download"; filename*=UTF-8\'\'download',
+  );
+  assert.equal(
+    shareContentDisposition('a\u0001b\tc.txt'),
+    'attachment; filename="a_b_c.txt"; filename*=UTF-8\'\'a_b_c.txt',
+  );
 });
