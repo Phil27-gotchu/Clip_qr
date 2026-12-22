@@ -62,7 +62,7 @@ Copy a file:
 
 1. Copy a single regular file up to 200 MiB.
 2. Click the QR icon in the top bar. ClipQR makes a QR the same way it does for clipboard text.
-3. Scan the code with a phone on the same Wi-Fi. The share link serves the file. There is no download button.
+3. Scan the code with a phone on the same Wi-Fi. The link downloads the file with its original name. Close the popup to stop sharing.
 
 Copying more than one file, or copying a folder, does not make a file QR.
 
@@ -70,7 +70,7 @@ Share a file:
 
 1. Click the QR icon in the top bar.
 2. Choose **Share a file…** and pick one regular file up to 200 MiB.
-3. Scan the code with a phone on the same Wi-Fi. Close the popup to stop sharing.
+3. Scan the code with a phone on the same Wi-Fi. The link downloads the file with its original name. Close the popup to stop sharing.
 
 Share a file over the internet:
 
@@ -146,7 +146,7 @@ python3 ./clipqr --wifi
 
 If the argument is an existing file path, `clipqr` shares that file. Otherwise it treats the argument as text.
 
-To share a file, leave the command running. Scan the terminal QR from a phone on the same Wi-Fi. The printed link serves the file directly, with no download button. Press Ctrl+C to stop.
+To share a file, leave the command running. Scan the terminal QR from a phone on the same Wi-Fi. The printed link downloads the file with its original name. Press Ctrl+C to stop.
 
 For internet sharing, use `--online` with a file path, with `--file`, or by itself after copying one file. ClipQR prints the host, QR code and link, then exits. The standalone command uses Python's standard library and does not require `curl`.
 
@@ -229,7 +229,7 @@ py -3 .\clipqr
 
 `python .\clipqr --wifi` needs NetworkManager (`nmcli`). Windows does not include `nmcli`, so use `--wifi` on Linux.
 
-To copy a file, select it in File Explorer and press Ctrl+C. Then run `python .\clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link serves the file directly, with no download button.
+To copy a file, select it in File Explorer and press Ctrl+C. Then run `python .\clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link downloads the file with its original name.
 
 If Windows Firewall asks about Python, allow access on private networks for local sharing. Use `python .\clipqr --online .\document.pdf` to share over the internet, or run `python .\clipqr --online` after copying one file.
 
@@ -277,7 +277,7 @@ python3 ./clipqr --wifi
 
 `python3 ./clipqr --wifi` needs NetworkManager (`nmcli`). macOS does not include `nmcli`, so use `--wifi` on Linux.
 
-To copy a file, select it in Finder and press Command-C. Then run `python3 ./clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link serves the file directly, with no download button.
+To copy a file, select it in Finder and press Command-C. Then run `python3 ./clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link downloads the file with its original name.
 
 If macOS asks whether Terminal or Python can accept incoming connections, allow it for local sharing. Use `python3 ./clipqr --online ./document.pdf` to share over the internet, or run `python3 ./clipqr --online` after copying one file.
 
@@ -315,6 +315,16 @@ ClipQR tries larger-capacity hosts first, then smaller ones. The order within ea
 | 8 | [616169.xyz](https://616169.xyz/) | 50 MB | Not stated | File |
 
 Internet sharing sends your file over HTTPS to a third-party service. Anyone with the link can access the file. Pressing Ctrl+C or closing the menu stops an upload in progress, but it cannot remove any copy a host has already accepted. Use the local option for files you don't want to upload.
+
+## Clipboard access and privacy
+
+The GNOME Shell extension reads the clipboard when you open its menu:
+
+- Copied text is shown as a QR code on your screen.
+- If you copied a single file, or a `file:` link to one, opening the menu shares that file on your local network until you close the menu. If you open the file chooser from the menu, sharing continues while the chooser is open.
+- Clipboard contents are never uploaded to the internet. **Share over the internet…** only sends a file you pick yourself.
+
+The standalone `clipqr` command reads the clipboard only when you run it without text, a file or `--wifi`. A copied file is shared on your local network, or uploaded to a public host if you add `--online`.
 
 ## Limits
 
