@@ -1,6 +1,4 @@
-"""Windows launcher for the ClipQR widget. Opens without a console window."""
+from clipqr_gui import main
 
-import runpy
-from pathlib import Path
-
-runpy.run_path(str(Path(__file__).resolve().with_name("clipqr_gui.py")), run_name="__main__")
+if __name__ == "__main__":
+    raise SystemExit(main())

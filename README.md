@@ -7,7 +7,7 @@ This is based on the original ClipQR extension from https://github.com/drien/gno
 
 Repository: https://github.com/Phil27-gotchu/clip_qr
 
-On GNOME, use the Shell extension. On Windows, open the ClipQR window for clipboard QR codes and file sharing, or use the standalone `clipqr` command. On other Linux desktops and macOS, use `clipqr`. By default, files are shared over the same Wi-Fi or LAN. Choose **Share over the internet…** or use `clipqr --online` to send a file across networks. **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`).
+On GNOME, use the Shell extension. On Windows, use the tray app, standalone launchers, or CLI; on other Linux desktops and macOS, use the standalone `clipqr` command. By default, files are shared over the same Wi-Fi or LAN. Choose **Share over the internet…** or use `clipqr --online` to send a file across networks. On Linux, **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`); the Windows GUI uses Windows WLAN.
 
 ClipQR shares one regular file at a time. Local sharing supports up to 200 MiB. Internet sharing supports up to 2 GB, subject to the [upload hosts' limits](#internet-sharing).
 
@@ -188,58 +188,48 @@ python3 ./clipqr --file ~/document.pdf
 
 ## Windows
 
-Use the ClipQR window, or the standalone `clipqr` command in PowerShell or Windows Terminal. The GNOME Shell extension does not run on Windows.
+Windows has a system-tray app, standalone GUI launchers, and the existing CLI. The GNOME Shell extension does not run on Windows.
 
 ### Requirements
 
-- Python 3 with Tk. Install it from https://www.python.org/downloads/ or with `winget install Python.Python.3.13`. During setup, enable **Add python.exe to PATH** and leave the Tcl/Tk option enabled. The python.org installer includes Tk.
-- Windows PowerShell, which Windows 10 and Windows 11 already include. Clipboard access uses the built-in `Get-Clipboard` command. Do not install extra clipboard packages.
-- Windows Terminal is recommended if you use the `clipqr` command, so the QR block characters display correctly. The older Command Prompt window often cannot draw them.
+- For source and CLI use, install Python 3 from https://www.python.org/downloads/ or with `winget install Python.Python.3.13`. During setup, enable **Add python.exe to PATH**. The packaged installer and portable build include Python.
+- Windows 10 or 11. The GUI/tray clipboard access uses built-in Windows facilities.
+- The Windows source GUI/tray also needs Pillow, installed by `requirements-windows.txt`.
+- Windows PowerShell is included with Windows 10 and 11. The CLI clipboard reader uses its built-in `Get-Clipboard` command; no extra clipboard package is needed. Windows Terminal is recommended for readable CLI QR output.
 
-### Window
+### Tray app
 
-The ClipQR window is a small Windows desktop window. It shows a QR for clipboard text, and it can share one chosen file on the same Wi-Fi, using the same share and QR logic as `clipqr`. The `clipqr` command is still available.
+Click the tray icon to open its 300-DIP flyout above the icon, including when the icon is in the hidden-icons overflow. Clipboard availability is checked when the flyout opens; nothing is uploaded automatically.
 
-Open it from this repository in either of these ways:
+- Choose **Clipboard** to make a QR from copied text, or share one copied file.
+- Choose **Local file** to open the native file picker, then choose **Local network** or **Internet** in the same flyout. Internet sharing requires explicit third-party upload confirmation.
+- Choose **Web link** to enter an `http(s)` URL and make a QR for it.
+- Choose **Wi-Fi network** to detect the current SSID and security with Windows WLAN. Enter the password manually when required; it is not retrieved automatically.
 
-- Double-click `ClipQR.cmd`.
-- Or, in PowerShell:
+For local files, ClipQR checks Windows for active IPv4 addresses and prefers Wi-Fi, then Ethernet. If several connections are available, use **Change network** on the QR result to switch and generate a new link. If the address disappears, the tray app stops the share. Choose **Share again** once connected. If the other device still cannot open the link, check that the VPN permits local traffic, Windows Firewall allows ClipQR on the trusted network, and the router allows devices to communicate.
+
+Use **Back** to return, or **Esc** to close. **Copy QR code** copies the QR as an image; **Save PNG** saves it as a PNG. A copied or saved Wi-Fi QR contains the network credentials. Hiding the flyout keeps sharing active. Use **Stop LAN sharing** to stop a local share, and **Quit** to exit; quitting cannot delete files already accepted by a remote host. The standalone GUI launchers and command-window CLI remain available; the CLI still automatically uses clipboard text or a single copied file when run without arguments.
+
+From source, install the Windows dependencies first:
 
 ```powershell
-pythonw .\clipqr_gui.pyw
+python -m pip install -r requirements-windows.txt
+python .\clipqr_tray.py
+```
+
+Standalone GUI launchers:
+
+```powershell
 python .\clipqr_gui.py
+pythonw .\clipqr_gui.pyw
+.\ClipQR.cmd
 ```
 
-If `python` is not on PATH:
+The installer offers an optional startup entry; startup is off unless selected during installation.
 
-```powershell
-pyw -3 .\clipqr_gui.pyw
-py -3 .\clipqr_gui.py
-```
+### Existing CLI
 
-Then:
-
-1. Copy some text. The window shows a QR for that clipboard text.
-2. Scan the code with a phone.
-3. To share a file instead, choose **Share a file…** and pick one regular file up to 200 MiB. Scan the code on the same Wi-Fi. Close the window to stop sharing.
-4. Choose **Clipboard** or press F5 to read the clipboard again.
-
-**Keep on top** is on by default so the QR stays visible while you scan. If Explorer copied one file, **Clipboard** shares that file the same way `clipqr` does. Internet sharing and Share Wi-Fi stay on the `clipqr` command in this first Windows window.
-
-If Windows Firewall asks about Python, allow access on private networks for local sharing.
-
-Confirm Python and PowerShell:
-
-```powershell
-python --version
-powershell -NoProfile -Command "Get-Command Get-Clipboard"
-```
-
-If `python` is not found, try `py -3 --version`.
-
-### Run
-
-Open PowerShell, go to this repository, and run:
+The command-line interface remains available in PowerShell or Windows Terminal:
 
 ```powershell
 python .\clipqr
@@ -248,31 +238,32 @@ python .\clipqr "https://example.com"
 python .\clipqr --file .\document.pdf
 python .\clipqr .\document.pdf
 python .\clipqr --online .\document.pdf
-python .\clipqr --wifi
 ```
 
-If `python` is not on PATH:
+With no arguments, the CLI reads the clipboard: one file copied in Explorer is shared as a file; otherwise it makes a QR from clipboard text. Leave local file sharing running and press Ctrl+C to stop. The CLI's `--wifi` is not supported on Windows; use the tray popup's Wi-Fi control instead.
+
+If Windows Firewall asks about Python, allow private-network access for local sharing. Local file sharing is limited to 200 MiB and requires the phone to reach the PC on the same Wi-Fi/LAN; firewall or network isolation can block it. Internet sharing supports up to 2 GB, subject to provider limits, and uploads to a third-party host over HTTPS only after you choose it and confirm. Anyone with the resulting link may access the file; don't upload sensitive files to public sharing hosts.
+
+### Build on Windows
+
+On Windows x64, install the dependencies and build both targets (Inno Setup 6 is required for the installer):
 
 ```powershell
-py -3 .\clipqr
+python -m pip install -r requirements-windows.txt
+.\packaging\windows\build.ps1 -Target all -Version 1.2.3
 ```
 
-`python .\clipqr` with no arguments reads the clipboard. If Explorer copied one file, ClipQR shares that file. Otherwise it makes a QR of the clipboard text.
+Use `-Target portable` to skip Inno Setup. Build outputs are written to `dist`.
 
-`python .\clipqr --wifi` needs NetworkManager (`nmcli`). Windows does not include `nmcli`, so use `--wifi` on Linux.
+### Release artifacts
 
-To copy a file, select it in File Explorer and press Ctrl+C. Then run `python .\clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link downloads the file with its original name.
+Merging [PR #5](https://github.com/Phil27-gotchu/Clip_qr/pull/5) into upstream `main` triggers the first Windows release, `v1.0.0`. After tests and packaging pass, the workflow creates the tag at the tested merge commit and publishes three files to [ClipQR Releases](https://github.com/Phil27-gotchu/clip_qr/releases):
 
-If Windows Firewall asks about Python, allow access on private networks for local sharing. Use `python .\clipqr --online .\document.pdf` to share over the internet, or run `python .\clipqr --online` after copying one file.
+- `ClipQR-Setup-1.0.0-x64.exe` — per-user Inno Setup installer with optional startup.
+- `ClipQR-Standalone-1.0.0-x64.exe` — single executable with all dependencies embedded.
+- `ClipQR-Portable-1.0.0-x64.zip` — extract the whole folder and run `ClipQR.exe`.
 
-You can also copy `clipqr` to a folder on PATH and run `python clipqr`.
-
-If clipboard reading fails, pass the text or file yourself:
-
-```powershell
-python .\clipqr --text "hello from Windows"
-python .\clipqr --file $HOME\document.pdf
-```
+Later releases require a new `vX.Y.Z` tag. Ordinary merges, PR updates and manual builds do not publish releases.
 
 ## macOS
 
@@ -346,7 +337,7 @@ ClipQR tries larger-capacity hosts first, then smaller ones. The order within ea
 | 7 | [Stow](https://stow.im/) | 110 MiB | Not stated | File |
 | 8 | [616169.xyz](https://616169.xyz/) | 50 MB | Not stated | File |
 
-Internet sharing sends your file over HTTPS to a third-party service. Anyone with the link can access the file. Pressing Ctrl+C or closing the menu stops an upload in progress, but it cannot remove any copy a host has already accepted. Use the local option for files you don't want to upload.
+Internet sharing sends your file over HTTPS to a third-party service. Anyone with the link can access the file. On GNOME, pressing Ctrl+C or closing the menu stops an upload in progress, but it cannot remove any copy a host has already accepted. On Windows, use **Cancel upload** or **Quit**; hiding the tray popup does not stop transfers. Use the local option for files you don't want to upload.
 
 ## Clipboard access and privacy
 
@@ -358,21 +349,21 @@ The GNOME Shell extension reads the clipboard when you open its menu:
 
 The standalone `clipqr` command reads the clipboard only when you run it without text, a file or `--wifi`. A copied file is shared on your local network, or uploaded to a public host if you add `--online`.
 
-The Windows window reads the clipboard when it opens, and again when you choose **Clipboard** or press F5. Copied text is shown as a QR code. One copied file, or a file you pick with **Share a file…**, is shared on the local network until you close the window. Clipboard contents are never uploaded to the internet from this window.
+The Windows tray chooser checks the clipboard when opened. Select **Clipboard** to generate a QR or serve a copied file locally. The standalone window reads the clipboard automatically on startup and when you press F5. Internet uploads require choosing a file and confirming the upload.
 
 ## Limits
 
 - Wayland clipboard access needs `wl-paste` and a session with `WAYLAND_DISPLAY` set. Some compositors restrict clipboard tools.
 - X11 clipboard access needs `xclip` or `xsel`.
 - Windows clipboard access uses PowerShell `Get-Clipboard`. Copied files from Explorer need `Get-Clipboard -Format FileDropList`, which Windows 10 and later provide.
-- The Windows window needs Python with Tk. The python.org installer includes Tk.
+- Running the Windows GUI from source requires Python with Tk. The python.org installer includes Tk.
 - macOS clipboard text uses `pbpaste`. Copied files use `osascript` to read the pasteboard.
 - Local file sharing works on the same Wi-Fi or LAN. A firewall that blocks the temporary TCP port will stop a local download. Internet sharing requires both devices to be able to reach the upload provider.
 - Each local share uses a new random download link. Anyone with the link can download the file while sharing is active. Local links use HTTP, so the link and file are not encrypted in transit.
 - The terminal QR needs a UTF-8 terminal with a font that can draw block characters. On Windows, use Windows Terminal.
 - Very long clipboard text may be too large for a QR code. Pass a shorter string, or share a file instead.
 - Copying more than one file, or copying a folder, does not make a file QR.
-- **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`). If this device is not on Wi-Fi, or the password cannot be read, ClipQR shows a short error instead of a QR.
+- On GNOME/Linux, **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`). If the device is not on Wi-Fi, or the password cannot be read, ClipQR shows a short error instead of a QR. The Windows GUI uses Windows WLAN for network detection and asks for the password in the popup.
 
 ## Development tests
 
@@ -381,6 +372,6 @@ python3 -B -m unittest discover -s tests -v
 node --experimental-vm-modules --test tests/test_gnome_online.mjs
 ```
 
-The Windows window tests need a display and Python Tk. They reuse the same `clipqr` encoder and LAN share server.
+The GUI test suite also requires Tk and Pillow. Use `py -3` in place of `python3` on Windows if needed. These tests run offline; the Node suite replaces GNOME APIs with test doubles.
 
-Use `py -3` in place of `python3` on Windows if needed. These tests run offline; the Node suite replaces GNOME APIs with test doubles.
+The Windows workflow can also be run manually from GitHub Actions to build CI artifacts. This workflow run does not publish a GitHub Release.

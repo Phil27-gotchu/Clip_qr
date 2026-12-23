@@ -1,109 +1,133 @@
-"""Offline tests for the ClipQR Windows window helpers and local share session."""
-
+"""Offline tests for the desktop widget's adapters and lifecycle contracts."""
 import importlib.machinery
 import importlib.util
-import tempfile
-import tkinter as tk
-import unittest
-import urllib.request
 from pathlib import Path
-
+import unittest
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
-GUI = ROOT / "clipqr_gui.py"
-LOADER = importlib.machinery.SourceFileLoader("clipqr_gui_under_test", str(GUI))
-SPEC = importlib.util.spec_from_loader(LOADER.name, LOADER)
-clipqr_gui = importlib.util.module_from_spec(SPEC)
-LOADER.exec_module(clipqr_gui)
+loader = importlib.machinery.SourceFileLoader("clipqr_gui_test", str(ROOT / "clipqr_gui.py"))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+gui = importlib.util.module_from_spec(spec)
+loader.exec_module(gui)
 
 
-class WidgetHelperTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.clipqr = clipqr_gui.load_clipqr()
+class LocalShareTests(unittest.TestCase):
+    def test_start_validates_and_starts_server_on_daemon_worker(self):
+        clipqr = Mock()
+        path = Path("fixture.txt")
+        resolved = Path("resolved.txt")
+        clipqr.validate_share_file.return_value = (resolved, 3, "text/plain")
+        clipqr.lan_ipv4.return_value = "192.168.1.10"
+        server = clipqr.ShareServer.return_value
+        server.share_url = "http://192.168.1.10:1234/token"
+        server.serve_forever = Mock()
+        share = gui.LocalShare(clipqr)
 
-    def test_load_clipqr_exposes_share_and_qr(self):
-        self.assertTrue(hasattr(self.clipqr, "qr_matrix"))
-        self.assertTrue(hasattr(self.clipqr, "ShareServer"))
-        self.assertTrue(hasattr(self.clipqr, "validate_share_file"))
-        self.assertTrue(hasattr(self.clipqr, "clipboard_payload"))
+        with patch("clipqr_lan.verify_local_share"):
+            result = share.start(path)
 
-    def test_qr_photoimage_matches_clipqr_matrix(self):
-        root = tk.Tk()
-        root.withdraw()
-        self.addCleanup(root.destroy)
-        text = "https://example.com"
-        image = clipqr_gui.qr_photoimage(self.clipqr, text)
-        matrix = self.clipqr.qr_matrix(text)
-        quiet = 2
-        modules = len(matrix) + quiet * 2
-        scale = max(1, clipqr_gui.QR_SIZE // modules)
-        self.assertEqual(image.width(), modules * scale)
-        self.assertEqual(image.height(), modules * scale)
-        dark = image.get(quiet * scale, quiet * scale)
-        self.assertIn(dark, ("#000000", (0, 0, 0)))
+        self.assertEqual(result, server.share_url)
+        clipqr.validate_share_file.assert_called_once_with(path)
+        clipqr.ShareServer.assert_called_once_with("192.168.1.10", resolved, 3, "text/plain")
+        self.assertTrue(share.thread.daemon)
+        self.assertEqual(share.path, resolved)
+        # Never execute a network-serving thread in an offline test.
+        share.thread = None
 
-    def test_local_share_serves_and_stops(self):
-        payload = b"widget share fixture\n"
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        path = Path(directory.name) / "widget sample.txt"
-        path.write_bytes(payload)
-        share = clipqr_gui.LocalShare(self.clipqr)
-        self.addCleanup(share.stop)
-        url = share.start(path)
-        self.assertTrue(url.startswith("http://"))
-        self.assertEqual(share.path, path.resolve())
-        with urllib.request.urlopen(url, timeout=2) as response:
-            self.assertEqual(response.status, 200)
-            self.assertEqual(response.read(), payload)
+    def test_no_lan_address_raises_and_does_not_create_server(self):
+        clipqr = Mock()
+        clipqr.validate_share_file.return_value = (Path("x"), 1, "x/test")
+        clipqr.lan_ipv4.return_value = None
+        clipqr.ClipQRError = RuntimeError
+        with self.assertRaisesRegex(RuntimeError, "No local"):
+            gui.LocalShare(clipqr).start("x")
+        clipqr.ShareServer.assert_not_called()
+
+    def test_stop_is_idempotent_and_closes_server(self):
+        clipqr = Mock()
+        share = gui.LocalShare(clipqr)
+        server = Mock()
+        thread = Mock()
+        share.server, share.thread = server, thread
         share.stop()
-        with self.assertRaises(Exception):
-            urllib.request.urlopen(url, timeout=1)
+        share.stop()
+        server.shutdown.assert_called_once_with()
+        server.server_close.assert_called_once_with()
+        thread.join.assert_called_once_with(2)
+        self.assertIsNone(share.url)
 
-    def test_local_share_rejects_a_folder(self):
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        share = clipqr_gui.LocalShare(self.clipqr)
-        self.addCleanup(share.stop)
-        with self.assertRaises(self.clipqr.ClipQRError):
-            share.start(directory.name)
 
-    def test_window_shows_clipboard_text_and_shares_a_file(self):
-        clipqr = self.clipqr
+class WidgetBehaviorTests(unittest.TestCase):
+    def bare_widget(self):
+        widget = gui.ClipQRWidget.__new__(gui.ClipQRWidget)
+        widget._ui_queue = gui.queue.SimpleQueue()
+        return widget
 
-        class FakeClipQR:
-            ClipQRError = clipqr.ClipQRError
-            qr_matrix = staticmethod(clipqr.qr_matrix)
-            validate_share_file = staticmethod(clipqr.validate_share_file)
-            lan_ipv4 = staticmethod(lambda: "127.0.0.1")
-            ShareServer = clipqr.ShareServer
+    def test_worker_post_carries_kwargs_for_lan_render(self):
+        widget = self.bare_widget()
+        called = []
+        def receiver(value, **_kwargs):
+            called.append(value)
+        widget._post(receiver, "ready", link="http://fixture.invalid/x", lan=True)
+        callback, args, kwargs = widget._ui_queue.get_nowait()
+        callback(*args, **kwargs)
+        self.assertEqual(called, ["ready"])
+        self.assertEqual(kwargs, {"link": "http://fixture.invalid/x", "lan": True})
 
-            @staticmethod
-            def clipboard_payload():
-                return "text", "https://example.com/window"
+    def test_copy_link_uses_displayed_link_not_hidden_lan_share(self):
+        widget = self.bare_widget()
+        widget.share = Mock(url="http://lan.invalid/file")
+        widget._current_link = None
+        widget.clipboard_clear = Mock()
+        widget.clipboard_append = Mock()
+        widget._status = Mock()
+        widget.copy_link()
+        widget.clipboard_clear.assert_not_called()
+        widget.clipboard_append.assert_not_called()
+        widget._current_link = "https://shown.invalid/result"
+        widget.copy_link()
+        widget.clipboard_append.assert_called_once_with("https://shown.invalid/result")
 
-        app = clipqr_gui.ClipQRWidget(FakeClipQR)
-        self.addCleanup(app.close)
-        app.update()
-        app.show_clipboard()
-        app.update()
-        self.assertEqual(app._caption.cget("text"), "https://example.com/window")
-        self.assertEqual(app._status.cget("text"), "Clipboard text")
-        self.assertIsNotNone(app._qr_image)
+    def test_picker_flag_is_reset_and_tray_focus_restored(self):
+        widget = self.bare_widget()
+        widget.tray = True
+        widget.winfo_viewable = Mock(return_value=True)
+        widget.after_idle = Mock()
+        widget.focus_force = Mock()
+        with patch.object(gui.filedialog, "askopenfilename", side_effect=OSError("picker failed")):
+            with self.assertRaises(OSError):
+                widget._pick_file("fixture")
+        self.assertFalse(widget.dialog_open)
+        widget.after_idle.assert_called_once_with(widget.focus_force)
 
-        directory = tempfile.TemporaryDirectory()
-        self.addCleanup(directory.cleanup)
-        path = Path(directory.name) / "window-share.txt"
-        path.write_text("window share\n", encoding="utf-8")
-        app.share_file(path)
-        app.update()
-        self.assertEqual(app._caption.cget("text"), "window-share.txt")
-        self.assertTrue(app.share.url)
-        with urllib.request.urlopen(app.share.url, timeout=2) as response:
-            self.assertEqual(response.read(), b"window share\n")
-        app.close()
-        self.assertIsNone(app.share.url)
+    def test_online_result_is_retained_and_copied(self):
+        widget = self.bare_widget()
+        widget._busy = True
+        widget._set_actions_enabled = Mock()
+        widget._render = Mock()
+        widget._online_done("https://host.invalid/token", "Host", "7 days")
+        self.assertFalse(widget._busy)
+        self.assertEqual(widget._online_result, ("https://host.invalid/token", "Host", "7 days"))
+        widget._render.assert_called_once_with(
+            "https://host.invalid/token", "Uploaded via Host. Retention: 7 days",
+            "https://host.invalid/token", link="https://host.invalid/token",
+        )
+
+    def test_hidden_render_updates_activity_without_touching_display(self):
+        widget = self.bare_widget()
+        widget._popup_hidden = True
+        widget._closed = False
+        widget._busy = False
+        widget.share = Mock(url=None)
+        widget.on_activity = Mock()
+
+        widget._render("Hidden content", "must not display")
+        widget.on_activity.assert_called_once_with(False)
+
+        widget.share.url = "http://lan.invalid/share"
+        widget._render("Hidden LAN", "must remain hidden")
+        self.assertEqual(widget.on_activity.call_args_list[-1].args, (True,))
 
 
 if __name__ == "__main__":
