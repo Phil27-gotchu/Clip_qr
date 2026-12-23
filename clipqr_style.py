@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import ctypes
 import os
+import subprocess
+import sys
 import tkinter as tk
 from tkinter import font as tkfont
 from PIL import Image, ImageDraw, ImageTk
@@ -14,9 +16,29 @@ _DARK = dict(bg="#222b39", fg="#f5f7fc", muted="#b8c3d3", accent="#93c5fd",
              card="#2e394a", border="#445269", header_tile="#303f56", error="#ffb4ab")
 
 
+def _macos_light_appearance(style_text=None):
+    """Return True when Mac appearance is light. Dark mode is AppleInterfaceStyle=Dark."""
+    if style_text is None:
+        try:
+            proc = subprocess.run(
+                ["defaults", "read", "-g", "AppleInterfaceStyle"],
+                check=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=4,
+                text=True,
+            )
+            style_text = proc.stdout if proc.returncode == 0 else ""
+        except (OSError, subprocess.TimeoutExpired):
+            style_text = ""
+    return "dark" not in (style_text or "").strip().lower()
+
+
 def _system_appearance():
     light, accent, contrast = True, None, False
-    if os.name == "nt":
+    if sys.platform == "darwin":
+        light = _macos_light_appearance()
+    elif os.name == "nt":
         try:
             import winreg
             key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
@@ -339,16 +361,25 @@ class FlyoutStyle:
         # Tk font sizes are points; negative values are pixel sizes, matching
         # the caller's DIP sizing and avoiding a second OS scaling pass.
         if self._font_family is None:
-            family = "Segoe UI Variable Text"
-            bold_family = "Segoe UI Variable Text Semibold"
+            if sys.platform == "darwin":
+                family = ".AppleSystemUIFont"
+                bold_family = ".AppleSystemUIFont"
+            else:
+                family = "Segoe UI Variable Text"
+                bold_family = "Segoe UI Variable Text Semibold"
             try:
                 families = tkfont.families(self.root)
                 if family not in families:
-                    family = "Segoe UI"
+                    family = "Helvetica Neue" if sys.platform == "darwin" else "Segoe UI"
+                    if family not in families:
+                        family = "Segoe UI" if sys.platform != "darwin" else "Helvetica"
                 if bold_family not in families:
                     bold_family = family
             except tk.TclError:
-                family, bold_family = "Segoe UI", "Segoe UI"
+                if sys.platform == "darwin":
+                    family, bold_family = "Helvetica Neue", "Helvetica Neue"
+                else:
+                    family, bold_family = "Segoe UI", "Segoe UI"
             self._font_family = family
             self._font_bold_family = bold_family
         family = self._font_bold_family if bold else self._font_family

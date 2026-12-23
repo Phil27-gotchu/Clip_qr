@@ -670,6 +670,122 @@ def _windows_adapters():
                        socket.inet_ntoa(raw[4:8]), addr.prefix, bool(adapter.gateway), adapter.metric)
 
 
+MACOS_SKIP_IFACE = re.compile(
+    r"^(utun|awdl|llw|bridge|ap\d|gif|stf|ipsec|ppp|anpi|vmenet|vmnet|zt|"
+    r"tailscale|docker|vboxnet|wg|zt0)"
+)
+
+
+def _macos_run(cmd: list[str]) -> str:
+    try:
+        proc = subprocess.run(
+            cmd,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=8,
+            text=True,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if proc.returncode != 0:
+        return ""
+    return proc.stdout or ""
+
+
+def macos_hardware_ports(text: str | None = None) -> dict[str, str]:
+    """Map Mac interface names to hardware-port labels."""
+    if text is None:
+        text = _macos_run(["networksetup", "-listallhardwareports"])
+    ports: dict[str, str] = {}
+    port = ""
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if line.lower().startswith("hardware port:"):
+            port = line.split(":", 1)[1].strip()
+        elif line.lower().startswith("device:") and port:
+            ports[line.split(":", 1)[1].strip()] = port
+            port = ""
+    return ports
+
+
+def macos_ifconfig_ipv4(text: str | None = None) -> list[tuple[str, str, bool]]:
+    """Return (iface, ipv4, has_gateway) from ifconfig output."""
+    if text is None:
+        text = _macos_run(["ifconfig"])
+    rows: list[tuple[str, str, bool]] = []
+    iface = ""
+    pending_ip = None
+    pending_gateway = False
+
+    def flush() -> None:
+        nonlocal pending_ip, pending_gateway
+        if iface and pending_ip:
+            rows.append((iface, pending_ip, pending_gateway))
+        pending_ip = None
+        pending_gateway = False
+
+    for raw in (text or "").splitlines():
+        if raw and not raw[0].isspace() and ":" in raw:
+            flush()
+            iface = raw.partition(":")[0].strip()
+            continue
+        stripped = raw.strip()
+        if stripped.startswith("inet ") and iface:
+            parts = stripped.split()
+            if len(parts) >= 2:
+                pending_ip = parts[1].split("%", 1)[0]
+        elif stripped.startswith("gateway ") or "-->" in stripped:
+            pending_gateway = True
+    flush()
+    return rows
+
+
+def macos_lan_choices(
+    hardware_text: str | None = None, ifconfig_text: str | None = None
+) -> list[tuple[str, str]]:
+    """Rank Mac Wi-Fi and Ethernet IPv4 addresses, skipping VPN and virtual adapters."""
+    ports = macos_hardware_ports(hardware_text)
+    ranked: list[tuple[int, int, str, str]] = []
+    for iface, ip, gateway in macos_ifconfig_ipv4(ifconfig_text):
+        if MACOS_SKIP_IFACE.search(iface) or not _usable_lan_ip(ip):
+            continue
+        try:
+            address = ipaddress.IPv4Address(ip)
+        except ValueError:
+            continue
+        if address.is_unspecified or address.is_multicast or address.is_reserved:
+            continue
+        label = ports.get(iface, iface)
+        identity = f"{iface} {label}".lower()
+        if re.search(r"vpn|wireguard|tailscale|zerotier|utun|ppp|ipsec", identity):
+            continue
+        wifi = bool(re.search(r"wi-?fi|airport|wlan", identity))
+        if not ports and iface == "en0":
+            wifi = True
+        ethernet = (not wifi) and (
+            bool(re.search(r"ethernet|thunderbolt|usb.*lan|lan", identity))
+            or bool(re.match(r"^en\d+$", iface))
+        )
+        if not wifi and not ethernet and not is_private_lan(ip):
+            continue
+        rank = 0 if wifi else 1 if ethernet else 2
+        ranked.append((rank, 0 if gateway else 1, ip, label or iface))
+    choices: dict[str, str] = {}
+    for *_order, ip, name in sorted(ranked):
+        choices.setdefault(ip, name)
+    return list(choices.items())
+
+
+def lan_choices() -> list[tuple[str, str]]:
+    if sys.platform == "win32":
+        return windows_lan_choices()
+    if sys.platform == "darwin":
+        return macos_lan_choices()
+    ip = lan_ipv4()
+    return [(ip, "LAN")] if ip else []
+
+
 def windows_lan_choices() -> list[tuple[str, str]]:
     """Rank local links, avoiding VPN routes, point-to-point and host-only networks."""
     candidates = []
@@ -699,6 +815,9 @@ def windows_lan_choices() -> list[tuple[str, str]]:
 def lan_ipv4() -> str | None:
     if sys.platform == "win32":
         choices = windows_lan_choices()
+        return choices[0][0] if choices else None
+    if sys.platform == "darwin":
+        choices = macos_lan_choices()
         return choices[0][0] if choices else None
     candidates: list[tuple[int, str]] = []
     if shutil.which("ip"):

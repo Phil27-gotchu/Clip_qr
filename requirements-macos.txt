@@ -1,0 +1,5 @@
+# macOS Apple Silicon menu-bar application and .app/.dmg packaging.
+Pillow>=10.4,<13
+pystray>=0.19.5,<1
+pyinstaller>=6.11,<7
+pyobjc-framework-Cocoa>=10.0; sys_platform == "darwin"

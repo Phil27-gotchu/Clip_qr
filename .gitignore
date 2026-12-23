@@ -6,3 +6,5 @@ build/
 dist/
 *.spec.bak
 packaging/windows/clipqr.ico
+packaging/macos/clipqr.icns
+packaging/macos/ClipQR.iconset/

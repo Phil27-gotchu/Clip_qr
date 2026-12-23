@@ -46,8 +46,18 @@ class LocalShare:
             if self._closed:
                 raise self._clipqr.ClipQRError("Sharing has been shut down.")
             share_path, size, mime = self._clipqr.validate_share_file(Path(path))
-            if address is not None and address not in dict(self._clipqr.windows_lan_choices()):
-                raise self._clipqr.ClipQRError("That network is no longer connected.")
+            if address is not None:
+                chooser = getattr(self._clipqr, "lan_choices", None)
+                if callable(chooser):
+                    choices = chooser()
+                elif sys.platform == "win32":
+                    choices = self._clipqr.windows_lan_choices()
+                elif sys.platform == "darwin":
+                    choices = self._clipqr.macos_lan_choices()
+                else:
+                    choices = []
+                if sys.platform in ("win32", "darwin") and address not in dict(choices):
+                    raise self._clipqr.ClipQRError("That network is no longer connected.")
             ip = address or self._clipqr.lan_ipv4()
             if not ip:
                 raise self._clipqr.ClipQRError("No local Wi-Fi or LAN IPv4 address was found.")
@@ -597,7 +607,7 @@ class ClipQRWidget(tk.Tk):
             self.after_cancel(self._network_after)
             self._network_after = None
         server = self.share.server
-        if self._closed or sys.platform != "win32" or not server:
+        if self._closed or sys.platform not in ("win32", "darwin") or not server:
             return
         ip = server.server_address[0]
         if ip.startswith("127."):
@@ -606,7 +616,12 @@ class ClipQRWidget(tk.Tk):
         if self._pending_action or self.dialog_open:
             return
         try:
-            choices = self.clipqr.windows_lan_choices()
+            if sys.platform == "darwin":
+                chooser = getattr(self.clipqr, "macos_lan_choices", None) or getattr(
+                    self.clipqr, "lan_choices", None)
+                choices = chooser() if callable(chooser) else []
+            else:
+                choices = self.clipqr.windows_lan_choices()
         except OSError:
             return  # A transient query failure does not mean the network vanished.
         changed = self._lan_choices != choices
@@ -801,6 +816,9 @@ class ClipQRWidget(tk.Tk):
             self._show_lan_result()
         elif self._lost_share:
             self._show_disconnected()
+        elif sys.platform == "darwin" and self.tray:
+            # GNOME-style: the menu-bar panel shows the clipboard QR immediately.
+            self.show_clipboard()
         else:
             self.view = "chooser"
             self._clipboard_payload_value = None
@@ -852,6 +870,24 @@ class ClipQRWidget(tk.Tk):
         self._caption_text = self._status_text = ""
         self.action_buttons = []
         if self.tray:
+            if sys.platform == "darwin" and self.share.url:
+                # GNOME-style: closing the panel stops a local share.
+                try:
+                    self.share.stop()
+                except Exception:
+                    pass
+                if self._network_after:
+                    try:
+                        self.after_cancel(self._network_after)
+                    except tk.TclError:
+                        pass
+                    self._network_after = None
+                self._lan_choices = []
+                try:
+                    if self.on_activity:
+                        self.on_activity(False)
+                except Exception:
+                    pass
             self.withdraw()
             for child in self.panel.winfo_children():
                 child.destroy()

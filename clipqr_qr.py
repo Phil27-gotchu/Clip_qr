@@ -5,6 +5,11 @@ import ctypes
 import ipaddress
 from io import BytesIO
 import os
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
 import time
 from ctypes import wintypes
 from urllib.parse import urlsplit
@@ -53,10 +58,61 @@ def _windows_last_error() -> int:
     return int(getter()) if getter else 0
 
 
+def macos_qr_jxa(path: str) -> str:
+    """Return JXA that copies a PNG at path onto the general pasteboard."""
+    return (
+        "function run() {\n"
+        '  ObjC.import("AppKit");\n'
+        f"  var path = {json.dumps(path)};\n"
+        '  if (!path) throw new Error("missing QR path");\n'
+        "  var image = $.NSImage.alloc.initWithContentsOfFile(path);\n"
+        '  if (!image || image.isNil()) throw new Error("could not load QR image");\n'
+        "  var pasteboard = $.NSPasteboard.generalPasteboard;\n"
+        "  pasteboard.clearContents;\n"
+        "  var ok = pasteboard.writeObjects($.NSArray.arrayWithObject(image));\n"
+        '  if (!ok) throw new Error("could not copy QR image");\n'
+        '  return "ok";\n'
+        "}\n"
+    )
+
+
+def copy_macos_qr_image(image: Image.Image) -> None:
+    """Copy a PNG QR to the Mac pasteboard. Does not read Keychain or other apps."""
+    if sys.platform != "darwin":
+        raise OSError("Mac QR pasteboard copy is only supported on macOS")
+    if not shutil.which("osascript"):
+        raise OSError("macOS needs the built-in osascript command to copy a QR image.")
+    handle = tempfile.NamedTemporaryFile(prefix="clipqr-", suffix=".png", delete=False)
+    path = handle.name
+    handle.close()
+    try:
+        image.convert("RGB").save(path, format="PNG")
+        proc = subprocess.run(
+            ["osascript", "-l", "JavaScript", "-e", macos_qr_jxa(path)],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+        )
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).decode("utf-8", "replace").strip()
+            raise OSError(detail or "Could not copy the QR image to the Mac pasteboard.")
+    except subprocess.TimeoutExpired as error:
+        raise OSError("Timed out while copying the QR image to the Mac pasteboard.") from error
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
 def copy_qr_image(image: Image.Image, hwnd) -> None:
-    """Place a CF_DIB on the Windows clipboard; clipboard owns transferred memory."""
+    """Place a QR image on the platform clipboard."""
+    if sys.platform == "darwin":
+        copy_macos_qr_image(image)
+        return
     if os.name != "nt":
-        raise OSError("QR image clipboard export is only supported on Windows")
+        raise OSError("QR image clipboard export is only supported on Windows and macOS")
     data = _dib_bytes(image)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     user = ctypes.WinDLL("user32", use_last_error=True)

@@ -6,7 +6,7 @@ ClipQR shows a QR code of the current clipboard text so you can open a link on y
 
 Repository: https://github.com/Phil27-gotchu/clip_qr
 
-On GNOME, use the Shell extension. On Windows, use the tray app, standalone launchers, or CLI; on other Linux desktops and macOS, use the standalone `clipqr` command. By default, files are shared over the same Wi-Fi or LAN. Choose **Share over the internet…** or use `clipqr --online` to send a file across networks. On Linux, **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`); the Windows GUI uses Windows WLAN.
+On GNOME, use the Shell extension. On Windows, use the tray app, standalone launchers, or CLI. On macOS, use the menu-bar app or the standalone `clipqr` command. On other Linux desktops, use the standalone `clipqr` command. By default, files are shared over the same Wi-Fi or LAN. Choose **Share over the internet…** or use `clipqr --online` to send a file across networks. On Linux, **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`); the Windows GUI uses Windows WLAN, and the Mac panel detects the current network name and asks you to type the password.
 
 ClipQR shares one regular file at a time. Local sharing supports up to 200 MiB. Internet sharing supports up to 2 GB, subject to the [upload hosts' limits](#internet-sharing).
 
@@ -266,13 +266,14 @@ Later releases require a new `vX.Y.Z` tag. Ordinary merges, PR updates and manua
 
 ## macOS
 
-Use the standalone `clipqr` command in Terminal. The GNOME Shell extension does not run on macOS.
+macOS has a menu-bar app and the existing CLI. The GNOME Shell extension does not run on macOS. First packaged builds are unsigned Apple Silicon `.dmg` files.
 
 ### Requirements
 
-- Python 3. Recent macOS versions include `python3`. You can also install it from https://www.python.org/downloads/ or with Homebrew: `brew install python`.
+- For the packaged app, download the `.dmg` from a Mac CI artifact or a later release. For source use, install Python 3 with Tk from https://www.python.org/downloads/ or with Homebrew: `brew install python-tk`.
 - Clipboard text uses the built-in `pbpaste` command.
 - A copied file uses the built-in `osascript` pasteboard tools.
+- The source menu-bar app also needs Pillow, pystray, and Cocoa support from `requirements-macos.txt`.
 
 Confirm the tools:
 
@@ -281,9 +282,31 @@ python3 --version
 which pbpaste osascript
 ```
 
-### Run
+### Menu-bar app
 
-Open Terminal, go to this repository, and run:
+1. Download `ClipQR-<version>-arm64.dmg` and open it.
+2. Drag **ClipQR** to Applications if you want to keep it.
+3. Open ClipQR. The first unsigned build may need **Open** in Finder after Gatekeeper warns you, or **Privacy & Security → Open Anyway**.
+4. Click the QR icon in the top menu bar. There is no Dock icon.
+
+Opening the panel reads the clipboard and shows the QR immediately. Copy a single file to share it on the same Wi-Fi. Close the panel to stop that local share.
+
+- Choose **Local file** to pick one file, then **Local network** or **Internet**.
+- Choose **Wi-Fi network** to detect the current SSID. Type the password yourself; ClipQR does not read Keychain.
+- Use **Copy QR code** to copy the QR as an image.
+
+If a phone cannot open a local file link, allow incoming connections if macOS Firewall asks, and keep both devices on the same Wi-Fi.
+
+From source, install the Mac dependencies first:
+
+```bash
+python3 -m pip install -r requirements-macos.txt
+python3 ./clipqr_tray.py
+```
+
+### Existing CLI
+
+The command-line interface remains available in Terminal:
 
 ```bash
 python3 ./clipqr
@@ -292,12 +315,11 @@ python3 ./clipqr "https://example.com"
 python3 ./clipqr --file ./document.pdf
 python3 ./clipqr ./document.pdf
 python3 ./clipqr --online ./document.pdf
-python3 ./clipqr --wifi
 ```
 
 `python3 ./clipqr` with no arguments reads the clipboard. If Finder copied one file, ClipQR shares that file. Otherwise it makes a QR of the clipboard text.
 
-`python3 ./clipqr --wifi` needs NetworkManager (`nmcli`). macOS does not include `nmcli`, so use `--wifi` on Linux.
+`python3 ./clipqr --wifi` needs NetworkManager (`nmcli`). macOS does not include `nmcli`, so use the menu-bar panel's Wi-Fi control instead.
 
 To copy a file, select it in Finder and press Command-C. Then run `python3 ./clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link downloads the file with its original name.
 
@@ -309,7 +331,6 @@ You can also copy `clipqr` onto your `PATH`:
 install -m 755 ./clipqr /usr/local/bin/clipqr
 clipqr
 clipqr --file ~/document.pdf
-clipqr --wifi
 ```
 
 On Apple Silicon with Homebrew, `/opt/homebrew/bin` is the usual PATH folder instead of `/usr/local/bin`.
@@ -320,6 +341,26 @@ If clipboard reading fails, pass the text or file yourself:
 python3 ./clipqr --text "hello from Mac"
 python3 ./clipqr --file ~/document.pdf
 ```
+
+### Build on a Mac
+
+On Apple Silicon:
+
+```bash
+python3 -m pip install -r requirements-macos.txt
+chmod +x packaging/macos/build.sh
+./packaging/macos/build.sh 1.2.3
+```
+
+The unsigned `.app` and `.dmg` are written to `dist`. Notarization, Intel builds, and a public release wait until the Mac checklist has been tried on a real Mac.
+
+### Real Mac checklist
+
+1. Open `ClipQR.app` and confirm the icon is in the top menu bar, with no Dock icon.
+2. Copy text, open the panel, and scan the clipboard QR with a phone.
+3. Share one file on the same Wi-Fi and open the link from the phone. Allow the firewall prompt if macOS asks.
+4. Try a Wi-Fi QR by typing the password.
+5. Close the panel and confirm the local file link stops working.
 
 ## Internet sharing
 
@@ -348,7 +389,7 @@ The GNOME Shell extension reads the clipboard when you open its menu:
 
 The standalone `clipqr` command reads the clipboard only when you run it without text, a file or `--wifi`. A copied file is shared on your local network, or uploaded to a public host if you add `--online`.
 
-The Windows tray chooser checks the clipboard when opened. Select **Clipboard** to generate a QR or serve a copied file locally. The standalone window reads the clipboard automatically on startup and when you press F5. Internet uploads require choosing a file and confirming the upload.
+The Windows tray chooser checks the clipboard when opened. Select **Clipboard** to generate a QR or serve a copied file locally. The standalone window reads the clipboard automatically on startup and when you press F5. The Mac menu-bar panel reads the clipboard as soon as it opens, matching the GNOME top bar, and stops a local share when the panel closes. Internet uploads require choosing a file and confirming the upload.
 
 ## Limits
 
@@ -356,13 +397,14 @@ The Windows tray chooser checks the clipboard when opened. Select **Clipboard** 
 - X11 clipboard access needs `xclip` or `xsel`.
 - Windows clipboard access uses PowerShell `Get-Clipboard`. Copied files from Explorer need `Get-Clipboard -Format FileDropList`, which Windows 10 and later provide.
 - Running the Windows GUI from source requires Python with Tk. The python.org installer includes Tk.
-- macOS clipboard text uses `pbpaste`. Copied files use `osascript` to read the pasteboard.
+- macOS clipboard text uses `pbpaste`. Copied files use `osascript` to read the pasteboard. The Mac menu-bar app copies a QR image with `osascript` and AppKit.
+- Running the Mac GUI from source requires Python with Tk.
 - Local file sharing works on the same Wi-Fi or LAN. A firewall that blocks the temporary TCP port will stop a local download. Internet sharing requires both devices to be able to reach the upload provider.
 - Each local share uses a new random download link. Anyone with the link can download the file while sharing is active. Local links use HTTP, so the link and file are not encrypted in transit.
 - The terminal QR needs a UTF-8 terminal with a font that can draw block characters. On Windows, use Windows Terminal.
 - Very long clipboard text may be too large for a QR code. Pass a shorter string, or share a file instead.
 - Copying more than one file, or copying a folder, does not make a file QR.
-- On GNOME/Linux, **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`). If the device is not on Wi-Fi, or the password cannot be read, ClipQR shows a short error instead of a QR. The Windows GUI uses Windows WLAN for network detection and asks for the password in the popup.
+- On GNOME/Linux, **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`). If the device is not on Wi-Fi, or the password cannot be read, ClipQR shows a short error instead of a QR. The Windows GUI uses Windows WLAN for network detection and asks for the password in the popup. The Mac panel detects the current Wi-Fi name and security, then asks for the password; it does not read Keychain secrets.
 
 ## Development tests
 
@@ -374,3 +416,5 @@ node --experimental-vm-modules --test tests/test_gnome_online.mjs
 The GUI test suite also requires Tk and Pillow. Use `py -3` in place of `python3` on Windows if needed. These tests run offline; the Node suite replaces GNOME APIs with test doubles.
 
 The Windows workflow can also be run manually from GitHub Actions to build CI artifacts. This workflow run does not publish a GitHub Release.
+
+The macOS workflow runs tests and builds an unsigned Apple Silicon `.dmg` artifact. It does not publish a GitHub Release.
