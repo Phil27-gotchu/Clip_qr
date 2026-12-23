@@ -47,6 +47,12 @@ def _dib_bytes(image: Image.Image) -> bytes:
     return stream.getvalue()[14:]
 
 
+def _windows_last_error() -> int:
+    """Windows ctypes last-error; Linux ctypes has no get_last_error."""
+    getter = getattr(ctypes, "get_last_error", None)
+    return int(getter()) if getter else 0
+
+
 def copy_qr_image(image: Image.Image, hwnd) -> None:
     """Place a CF_DIB on the Windows clipboard; clipboard owns transferred memory."""
     if os.name != "nt":
@@ -73,14 +79,14 @@ def copy_qr_image(image: Image.Image, hwnd) -> None:
 
     handle = kernel.GlobalAlloc(0x0002, len(data))  # GMEM_MOVEABLE
     if not handle:
-        raise OSError(ctypes.get_last_error(), "GlobalAlloc failed")
+        raise OSError(_windows_last_error(), "GlobalAlloc failed")
     locked = False
     opened = False
     transferred = False
     try:
         ptr = kernel.GlobalLock(handle)
         if not ptr:
-            raise OSError(ctypes.get_last_error(), "GlobalLock failed")
+            raise OSError(_windows_last_error(), "GlobalLock failed")
         locked = True
         ctypes.memmove(ptr, data, len(data))
         kernel.GlobalUnlock(handle)
@@ -92,11 +98,11 @@ def copy_qr_image(image: Image.Image, hwnd) -> None:
             if attempt < 9:
                 time.sleep(0.02)
         if not opened:
-            raise OSError(ctypes.get_last_error(), "OpenClipboard failed")
+            raise OSError(_windows_last_error(), "OpenClipboard failed")
         if not user.EmptyClipboard():
-            raise OSError(ctypes.get_last_error(), "EmptyClipboard failed")
+            raise OSError(_windows_last_error(), "EmptyClipboard failed")
         if not user.SetClipboardData(8, handle):  # CF_DIB
-            raise OSError(ctypes.get_last_error(), "SetClipboardData failed")
+            raise OSError(_windows_last_error(), "SetClipboardData failed")
         transferred = True
     finally:
         if locked:

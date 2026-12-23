@@ -188,5 +188,5 @@ class FlyoutTests(unittest.TestCase):
             self.pump_until(lambda: self.widget.share.url is not None
                             and self.widget._qr_image is not None)
             self.assertTrue(self.widget.share.url.startswith("http://127.0.0.1:"))
-            self.assertEqual(self.widget.share.path, path)
+            self.assertEqual(self.widget.share.path.resolve(), path.resolve())
             self.assertEqual(self.widget.clipqr.upload_online.call_count, 0)

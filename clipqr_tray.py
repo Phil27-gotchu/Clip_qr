@@ -212,6 +212,7 @@ class TrayHost:
         self._last_size = None
         self._drain_after = None
         self._focus_after = None
+        self._position_after = None
         if self.root is None:
             raise ValueError("TrayHost requires the widget's Tk root")
         self.root.overrideredirect(True)
@@ -261,6 +262,18 @@ class TrayHost:
             y = min(max(top, y), max(top, bottom - height))
             self.root.geometry(f"+{x}+{y}")
 
+    def _apply_popup_position(self):
+        """Re-apply placement after Configure; some displays ignore the first move."""
+        self._position_after = None
+        if self._stopping or self._work_area is None:
+            return
+        try:
+            viewable = self.root.winfo_viewable()
+        except __import__("tkinter").TclError:
+            return
+        if viewable:
+            self._position_popup(self._work_area)
+
     def _on_configure(self, event):
         if event.widget is not self.root:
             return
@@ -270,6 +283,8 @@ class TrayHost:
         self._last_size = size
         if self._work_area is not None and self.root.winfo_viewable():
             self._position_popup(self._work_area, size)
+            if self._position_after is None and not self._stopping:
+                self._position_after = self.root.after_idle(self._apply_popup_position)
 
     def start(self):
         self._icon = self._create_icon()
@@ -343,7 +358,7 @@ class TrayHost:
     def stop(self):
         self._stopping = True
         import tkinter
-        for attr in ("_drain_after", "_focus_after"):
+        for attr in ("_drain_after", "_focus_after", "_position_after"):
             after_id = getattr(self, attr)
             setattr(self, attr, None)
             if after_id is not None:

@@ -129,7 +129,7 @@ class PopupIntegrationTests(unittest.TestCase):
                         and self.widget._current_link == self.widget.share.url
                         and self.widget._qr_image is not None)
         self.assertEqual(backend.clipboard_payload.call_count, 1)
-        self.assertEqual(self.widget.share.path, self.path)
+        self.assertEqual(self.widget.share.path.resolve(), self.path.resolve())
 
     def test_windows_network_switch_and_lost_address_need_user_action(self):
         w = self.widget
