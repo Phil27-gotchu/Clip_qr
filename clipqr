@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import ipaddress
 import json
 import mimetypes
 import os
@@ -23,6 +24,7 @@ import sys
 import threading
 import time
 import unicodedata
+from functools import lru_cache
 from http.client import HTTPException, HTTPSConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -594,7 +596,110 @@ def _usable_lan_ip(ip: str) -> bool:
     return True
 
 
+@lru_cache(maxsize=1)
+def _windows_adapter_api():
+    """Cache the SDK types and function, never cache the network snapshot."""
+    import ctypes as c
+
+    # Windows SDK IP_ADAPTER_* structures, through the last field we read.
+    u32, ptr = c.c_uint32, c.c_void_p
+
+    class SocketAddress(c.Structure):
+        _fields_ = [("data", ptr), ("size", c.c_int)]
+
+    class Unicast(c.Structure):
+        pass
+
+    Unicast._fields_ = [
+        ("alignment", c.c_uint64), ("next", c.POINTER(Unicast)),
+        ("sockaddr", SocketAddress),
+        ("prefix_origin", u32), ("suffix_origin", u32), ("dad", u32),
+        ("valid", u32), ("preferred", u32), ("lease", u32), ("prefix", c.c_ubyte),
+    ]
+
+    class Adapter(c.Structure):
+        pass
+
+    Adapter._fields_ = [
+        ("length", u32), ("index", u32), ("next", c.POINTER(Adapter)),
+        ("id", ptr), ("unicast", c.POINTER(Unicast)), ("anycast", ptr),
+        ("multicast", ptr), ("dns", ptr), ("suffix", ptr),
+        ("description", c.c_wchar_p), ("name", c.c_wchar_p),
+        ("mac", c.c_ubyte * 8), ("mac_length", u32), ("flags", u32),
+        ("mtu", u32), ("kind", u32), ("status", u32), ("ipv6_index", u32),
+        ("zones", u32 * 16), ("prefixes", ptr), ("tx", c.c_uint64),
+        ("rx", c.c_uint64), ("wins", ptr), ("gateway", ptr), ("metric", u32),
+    ]
+    query = c.WinDLL("iphlpapi").GetAdaptersAddresses
+    query.argtypes = [u32, u32, ptr, ptr, c.POINTER(u32)]
+    query.restype = u32
+    return query, Adapter
+
+
+def _windows_adapters():
+    """Read active IPv4 addresses from IP Helper; no Internet route is needed."""
+    import ctypes as c
+
+    query, Adapter = _windows_adapter_api()
+    size = c.c_uint32(15360)
+    for _ in range(3):
+        buf = c.create_string_buffer(size.value)
+        # Include gateway addresses, skip anycast, multicast and DNS servers.
+        result = query(socket.AF_INET, 0x8E, None, buf, c.byref(size))
+        if result != 111:  # ERROR_BUFFER_OVERFLOW (e.g. adapters changed)
+            break
+    if result == 232:  # ERROR_NO_DATA
+        return
+    if result:
+        raise OSError(result, "Windows could not list local network adapters.")
+    current = c.cast(buf, c.POINTER(Adapter))
+    while current:
+        adapter = current.contents
+        current = adapter.next
+        if adapter.status != 1 or adapter.length < Adapter.metric.offset + 4:
+            continue
+        entry = adapter.unicast
+        while entry:
+            addr = entry.contents
+            entry = addr.next
+            if addr.dad != 4 or not addr.sockaddr.data or addr.sockaddr.size < 16:  # IpDadStatePreferred
+                continue
+            raw = c.string_at(addr.sockaddr.data, 8)
+            if int.from_bytes(raw[:2], "little") == socket.AF_INET:
+                yield (adapter.kind, adapter.name or "", adapter.description or "",
+                       socket.inet_ntoa(raw[4:8]), addr.prefix, bool(adapter.gateway), adapter.metric)
+
+
+def windows_lan_choices() -> list[tuple[str, str]]:
+    """Rank local links, avoiding VPN routes, point-to-point and host-only networks."""
+    candidates = []
+    for kind, name, description, ip, prefix, gateway, metric in _windows_adapters():
+        if kind not in (71, 6, 62, 117) or not 0 < prefix < 32:
+            continue
+        identity = f"{name} {description}".lower()
+        if re.search(r"cloudflare|wireguard|wintun|vpn|tailscale|zerotier|tap-windows|"
+                     r"vmnet\d|host.only|vethernet \(wsl|default switch|docker", identity):
+            continue
+        virtual = bool(re.search(r"hyper-v|vmware|virtualbox|vethernet|virtual adapter", identity))
+        if virtual and not gateway:
+            continue
+        try:
+            address = ipaddress.IPv4Address(ip)
+        except ValueError:
+            continue
+        if not _usable_lan_ip(ip) or address.is_unspecified or address.is_multicast or address.is_reserved:
+            continue
+        candidates.append((kind != 71, not gateway, virtual, not is_private_lan(ip), metric, ip, name))
+    choices = {}
+    for *_, ip, name in sorted(candidates):
+        choices.setdefault(ip, name)
+    return list(choices.items())
+
+
 def lan_ipv4() -> str | None:
+    if sys.platform == "win32":
+        choices = windows_lan_choices()
+        return choices[0][0] if choices else None
     candidates: list[tuple[int, str]] = []
     if shutil.which("ip"):
         try:
@@ -647,12 +752,14 @@ def lan_ipv4() -> str | None:
 
 def run_capture(cmd: list[str], stdin: bytes | None = None) -> str | None:
     try:
+        options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
         proc = subprocess.run(
             cmd,
             check=False,
             input=stdin,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
+            **options,
         )
     except OSError:
         return None
@@ -996,37 +1103,22 @@ def validate_share_file(path: Path, online: bool = False) -> tuple[Path, int, st
     return path, size, mime
 
 
-def sanitize_share_filename(name: str) -> str:
-    cleaned = "".join(
-        "_" if ch in '"\\' or ord(ch) < 32 or ord(ch) == 127 else ch
-        for ch in (name or "")
-    ).strip()
-    return cleaned or "download"
-
-
-def ascii_share_filename(name: str) -> str:
-    ascii_name = "".join(ch if 32 <= ord(ch) <= 126 else "_" for ch in sanitize_share_filename(name))
-    return ascii_name or "download"
-
-
-def share_content_disposition(name: str) -> str:
-    safe = sanitize_share_filename(name)
-    encoded = quote(safe, safe="")
-    return f'attachment; filename="{ascii_share_filename(safe)}"; filename*=UTF-8\'\'{encoded}'
-
-
 class ShareHandler(BaseHTTPRequestHandler):
     server: "ShareServer"
 
     def log_message(self, format: str, *args) -> None:  # noqa: A003
         return
 
+    def do_HEAD(self) -> None:  # noqa: N802
+        self._serve(body=False)
+
+    def do_GET(self) -> None:  # noqa: N802
+        self._serve(body=True)
+
     def parse_request(self) -> bool:
         if not super().parse_request():
             return False
-
-        request_path = self.path.split("?", 1)[0]
-        if request_path != self.server.share_path:
+        if self.path.split("?", 1)[0] != self.server.share_path:
             self.send_error(404)
             return False
         if self.command not in ("GET", "HEAD"):
@@ -1037,13 +1129,11 @@ class ShareHandler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def do_HEAD(self) -> None:  # noqa: N802
-        self._serve(body=False)
-
-    def do_GET(self) -> None:  # noqa: N802
-        self._serve(body=True)
-
     def _serve(self, body: bool) -> None:
+        request_path = self.path.split("?", 1)[0]
+        if request_path != self.server.share_path:
+            self.send_error(404)
+            return
         path = self.server.file_path
         size = self.server.file_size
         mime = self.server.file_mime or "application/octet-stream"
@@ -1074,6 +1164,23 @@ class ShareServer(ThreadingHTTPServer):
         self.share_path = f"/{token}"
         port = self.server_address[1]
         self.share_url = f"http://{ip}:{port}{self.share_path}"
+
+
+def sanitize_share_filename(name: str) -> str:
+    cleaned = "".join(
+        "_" if ch in '"\\' or ord(ch) < 32 or ord(ch) == 127 else ch
+        for ch in (name or "")
+    ).strip()
+    return cleaned or "download"
+
+
+def ascii_share_filename(name: str) -> str:
+    return "".join(ch if 32 <= ord(ch) <= 126 else "_" for ch in sanitize_share_filename(name)) or "download"
+
+
+def share_content_disposition(name: str) -> str:
+    safe = sanitize_share_filename(name)
+    return f'attachment; filename="{ascii_share_filename(safe)}"; filename*=UTF-8\'\'{quote(safe, safe="")}'
 
 
 def print_qr(text: str, caption: str | None = None) -> None:
@@ -1229,7 +1336,10 @@ def online_request(
     headers: dict[str, str] | None = None,
     body: Iterator[bytes] | None = None,
     deadline: float | None = None,
+    cancel: threading.Event | None = None,
 ) -> bytes:
+    if cancel is not None and cancel.is_set():
+        raise ClipQRError("Online sharing was cancelled.")
     if deadline is None:
         deadline = time.monotonic() + ONLINE_SOCKET_TIMEOUT
     remaining = deadline - time.monotonic()
@@ -1239,8 +1349,20 @@ def online_request(
     # http.client neither follows redirects nor loads the multipart body into memory.
     connection = HTTPSConnection(host, timeout=min(ONLINE_SOCKET_TIMEOUT, remaining))
     timer = None
+    watcher = None
+    finished = threading.Event()
+    if cancel is not None:
+        def watch_connect_cancel() -> None:
+            while not finished.wait(0.05):
+                if cancel.is_set():
+                    connection.close()
+                    return
+        watcher = threading.Thread(target=watch_connect_cancel, daemon=True)
+        watcher.start()
     try:
         connection.connect()
+        if cancel is not None and cancel.is_set():
+            raise ClipQRError("Online sharing was cancelled.")
         sock = connection.sock
         if sock is None:
             raise OnlineProviderError("connection closed")
@@ -1276,11 +1398,16 @@ def online_request(
                 data.extend(chunk)
             raise OnlineProviderError("response too large")
     except TimeoutError as error:
+        if cancel is not None and cancel.is_set():
+            raise ClipQRError("Online sharing was cancelled.") from error
         raise OnlineProviderError("request timed out") from error
     except (OSError, HTTPException) as error:
+        if cancel is not None and cancel.is_set():
+            raise ClipQRError("Online sharing was cancelled.") from error
         message = "request timed out" if time.monotonic() >= deadline else "network or TLS error"
         raise OnlineProviderError(message) from error
     finally:
+        finished.set()
         if timer is not None:
             timer.cancel()
         connection.close()
@@ -1326,7 +1453,8 @@ class OnlineUpload:
     """Stream a single open file, keeping progress across multipart chunks."""
 
     def __init__(
-        self, handle: BinaryIO, original: os.stat_result, name: str, mime: str, provider: str
+        self, handle: BinaryIO, original: os.stat_result, name: str, mime: str, provider: str,
+        progress=None, cancel: threading.Event | None = None
     ) -> None:
         self.handle = handle
         self.original = original
@@ -1334,10 +1462,14 @@ class OnlineUpload:
         self.name = name
         self.mime = mime
         self.provider = provider
+        self.progress = progress
+        self.cancel = cancel
         self.sent = 0
         self.last_progress = time.monotonic()
 
     def check_file(self) -> None:
+        if self.cancel is not None and self.cancel.is_set():
+            raise ClipQRError("Online sharing was cancelled.")
         try:
             current = os.fstat(self.handle.fileno())
         except OSError as error:
@@ -1372,6 +1504,7 @@ class OnlineUpload:
             remaining = length
             try:
                 while remaining:
+                    self.check_file()
                     chunk = self.handle.read(min(CHUNK_SIZE, remaining))
                     if not chunk:
                         raise ClipQRError("The file changed during upload.")
@@ -1381,8 +1514,11 @@ class OnlineUpload:
                     now = time.monotonic()
                     if self.sent == self.size or now - self.last_progress >= 1:
                         percent = self.sent * 100 // self.size
-                        print(f"{self.provider}: sent {percent}% ({self.sent}/{self.size} bytes).",
-                              file=sys.stderr, flush=True)
+                        if self.progress:
+                            self.progress(self.provider, percent)
+                        else:
+                            print(f"{self.provider}: sent {percent}% ({self.sent}/{self.size} bytes).",
+                                  file=sys.stderr, flush=True)
                         self.last_progress = now
             except OSError as error:
                 raise ClipQRError("Could not read the file during upload.") from error
@@ -1398,6 +1534,7 @@ class OnlineUpload:
             },
             body=multipart(),
             deadline=time.monotonic() + 120 + length / (256 * 1024),
+            cancel=self.cancel,
         )
 
 
@@ -1408,10 +1545,12 @@ def upload_frisk(upload: OnlineUpload) -> str:
     if not isinstance(job_id, str) or not re.fullmatch(LINK_TOKEN, job_id):
         raise OnlineProviderError("invalid upload job")
     deadline = time.monotonic() + 120 + upload.size / (4 * MIB)
-    print("Frisk: waiting for the provider to process the file.", file=sys.stderr, flush=True)
+    if upload.progress is None:
+        print("Frisk: waiting for the provider to process the file.", file=sys.stderr, flush=True)
     while True:
         if result.get("job_id") != job_id:
             raise OnlineProviderError("unexpected upload job")
+        upload.check_file()
         status = result.get("status")
         if status == "completed":
             return online_link(object_field(result, "upload").get("file_url"), host, r"/f/" + LINK_TOKEN)
@@ -1420,14 +1559,17 @@ def upload_frisk(upload: OnlineUpload) -> str:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise OnlineProviderError("upload job timed out")
-        time.sleep(min(1, remaining))
+        if upload.cancel is not None and upload.cancel.wait(min(1, remaining)):
+            raise ClipQRError("Online sharing was cancelled.")
+        if upload.cancel is None:
+            time.sleep(min(1, remaining))
         result = response_object(
-            online_request(host, f"/api/files/upload-jobs/{job_id}", deadline=deadline)
+            online_request(host, f"/api/files/upload-jobs/{job_id}", deadline=deadline, cancel=upload.cancel)
         )
 
 
 def upload_gofile(upload: OnlineUpload) -> str:
-    result = response_object(online_request("api.gofile.io", "/servers"))
+    result = response_object(online_request("api.gofile.io", "/servers", cancel=upload.cancel))
     servers = object_field(result, "data").get("servers")
     if result.get("status") != "ok" or not isinstance(servers, list):
         raise OnlineProviderError("server discovery failed")
@@ -1556,7 +1698,9 @@ def online_provider_skip(provider: str, limit: int, name: str, size: int) -> str
     return None
 
 
-def share_online(path: Path) -> int:
+def upload_online(
+    path: Path, progress=None, cancel: threading.Event | None = None
+) -> tuple[str, str, str]:
     try:
         path, _, mime = validate_share_file(path, online=True)
         handle = path.open("rb")
@@ -1578,31 +1722,44 @@ def share_online(path: Path) -> int:
             raise ClipQRError("Choose a regular file to share.")
         if original.st_size > MAX_ONLINE_BYTES:
             raise ClipQRError("That file is too large to share online (2 GB limit).")
-        if original.st_size > 1_000_000_000:
+        if progress is None and original.st_size > 1_000_000_000:
             print("Only Frisk can accept a file this large.", file=sys.stderr, flush=True)
-
+        if cancel is not None and cancel.is_set():
+            raise ClipQRError("Online sharing was cancelled.")
         for provider, limit, send, retention in ONLINE_PROVIDERS:
             reason = online_provider_skip(provider, limit, name, original.st_size)
             if reason is not None:
-                print(f"{provider}: skipped ({reason}).", file=sys.stderr, flush=True)
+                if progress is None:
+                    print(f"{provider}: skipped ({reason}).", file=sys.stderr, flush=True)
                 continue
             try:
                 handle.seek(0)
             except OSError as error:
                 raise ClipQRError("Could not seek the file for online sharing.") from error
-            upload = OnlineUpload(handle, original, name, mime, provider)
+            upload = OnlineUpload(handle, original, name, mime, provider, progress, cancel)
             upload.check_file()
-            print(f"{provider}: uploading {upload.size:,} bytes to a third-party host.",
-                  file=sys.stderr, flush=True)
+            if progress is not None:
+                progress(provider, 0)
+            if progress is None:
+                print(f"{provider}: uploading {upload.size:,} bytes to a third-party host.",
+                      file=sys.stderr, flush=True)
             try:
                 link = send(upload)
             except OnlineProviderError as error:
-                print(f"{provider}: {error}.", file=sys.stderr, flush=True)
+                upload.check_file()
+                if progress is None:
+                    print(f"{provider}: {error}.", file=sys.stderr, flush=True)
                 continue
-            print_qr(link)
-            print(f"Provider: {provider}\nRetention: {retention}", flush=True)
-            return 0
+            upload.check_file()
+            return link, provider, retention
     raise ClipQRError("All eligible online upload providers failed.")
+
+
+def share_online(path: Path) -> int:
+    link, provider, retention = upload_online(path)
+    print_qr(link)
+    print(f"Provider: {provider}\nRetention: {retention}", flush=True)
+    return 0
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
