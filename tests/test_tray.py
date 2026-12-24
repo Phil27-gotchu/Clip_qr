@@ -8,6 +8,7 @@ import sys
 import types
 import tkinter as tk
 import unittest
+from tk_pump import pump_tk
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -237,9 +238,9 @@ class TrayHostTests(unittest.TestCase):
             self.assertGreaterEqual(short_y, area[1])
             self.assertLess(short_y + root.winfo_height(), 500)
             root.geometry("160x300")
-            root.update()
+            pump_tk(root)
             host._on_configure(types.SimpleNamespace(widget=root, width=160, height=300))
-            root.update()
+            pump_tk(root)
             tall_y = root.winfo_rooty()
             self.assertLess(tall_y, short_y, "taller popup must move up while remaining icon-anchored")
             self.assertLess(tall_y + root.winfo_height(), 500)

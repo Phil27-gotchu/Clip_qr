@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 import clipqr_gui
 import clipqr_tray
+from tk_pump import pump_tk
 
 
 def _is_display_initialization_error(error):
@@ -61,7 +62,7 @@ class TrayPopupIntegrationTests(unittest.TestCase):
         while time.monotonic() < deadline:
             if not self._exists(self.widget):
                 self.fail(f"{message}: Tk root was destroyed before condition")
-            self.widget.update()
+            pump_tk(self.widget)
             self._assert_no_callback_errors(f"while {message}")
             if predicate():
                 return
@@ -110,7 +111,7 @@ class TrayPopupIntegrationTests(unittest.TestCase):
                                  "popup should fit vertically in requested work area")
 
             self.widget.close()
-            self.widget.update()
+            pump_tk(self.widget)
             self.assertFalse(self.widget.winfo_viewable(), "close should hide tray popup")
             self.host._show(None, None)
             self._pump_until(lambda: self.widget.winfo_viewable() and
@@ -174,7 +175,7 @@ class TrayPopupIntegrationTests(unittest.TestCase):
         while time.monotonic() < deadline:
             if not TrayPopupIntegrationTests._exists(widget):
                 raise AssertionError(f"{message}: Tk root destroyed early")
-            widget.update()
+            pump_tk(widget)
             if errors:
                 raise AssertionError(f"{message}: Tk callback exception: {errors!r}")
             if predicate():

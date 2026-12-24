@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 import clipqr_gui as gui
+from tk_pump import pump_tk
 
 
 def descendants_with_text(widget, *texts):
@@ -68,12 +69,12 @@ class PopupIntegrationTests(unittest.TestCase):
     def pump_until(self, predicate, timeout=5):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            self.widget.update()
+            pump_tk(self.widget)
             if predicate():
                 self.assertEqual(self.errors, [], "Tk callback raised an exception")
                 return
             time.sleep(0.01)
-        self.widget.update()
+        pump_tk(self.widget)
         self.assertEqual(self.errors, [], "Tk callback raised an exception")
         self.fail("condition did not become true before timeout")
 
@@ -103,7 +104,7 @@ class PopupIntegrationTests(unittest.TestCase):
         self.assertTrue(self.widget._qr_label.cget("image"))
 
         self.widget.close()
-        self.widget.update()
+        pump_tk(self.widget)
         self.assertFalse(self.widget.winfo_viewable())
         self.assertEqual(self.widget.share.url, url)
         self.widget.show_popup()
@@ -212,7 +213,7 @@ class PopupIntegrationTests(unittest.TestCase):
         with (patch.object(clipqr_wifi, "current_network", current_network),
               patch.object(clipqr_wifi, "wifi_payload", make_payload)):
             self.widget.show_wifi()
-            self.widget.update()
+            pump_tk(self.widget)
             entries = [child for child in self.widget._form.winfo_children()
                        if isinstance(child, tk.Entry) or isinstance(child, gui.ttk.Entry)]
             password = next(entry for entry in entries if entry.cget("show") == "*")
@@ -222,7 +223,7 @@ class PopupIntegrationTests(unittest.TestCase):
             self.assertEqual(password.cget("show"), "*")
 
             self.widget.show_wifi()
-            self.widget.update()
+            pump_tk(self.widget)
             entries = [child for child in self.widget._form.winfo_children()
                        if isinstance(child, tk.Entry) or isinstance(child, gui.ttk.Entry)]
             self.assertEqual(len(entries), 2)

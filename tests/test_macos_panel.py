@@ -8,6 +8,7 @@ import inspect
 
 import clipqr_gui as gui
 import clipqr_tray as tray
+from tk_pump import pump_tk
 
 
 def is_display_error(error):
@@ -44,12 +45,12 @@ class MacPanelTests(unittest.TestCase):
     def pump_until(self, predicate, timeout=5):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            self.widget.update()
+            pump_tk(self.widget)
             if predicate():
                 self.assertEqual(self.errors, [])
                 return
             time.sleep(0.01)
-        self.widget.update()
+        pump_tk(self.widget)
         self.assertEqual(self.errors, [])
         self.fail("condition did not become true before timeout")
 
