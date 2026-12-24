@@ -3,8 +3,10 @@
 import http.client
 import importlib.machinery
 import importlib.util
+import socket
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -69,6 +71,27 @@ class LanReadyTests(unittest.TestCase):
         size = self.file.stat().st_size
         with self.assertRaisesRegex(OSError, f"expected {size - 1} bytes"):
             lan.verify_local_share(self.server.share_url, size - 1)
+
+    def test_share_server_bind_does_not_wait_for_reverse_dns(self):
+        def slow_getfqdn(name=""):
+            time.sleep(2)
+            return name or "localhost"
+
+        with patch.object(socket, "getfqdn", side_effect=slow_getfqdn):
+            started = time.monotonic()
+            server = backend.ShareServer(
+                "127.0.0.1", self.file, self.file.stat().st_size, "application/octet-stream"
+            )
+            elapsed = time.monotonic() - started
+        self.addCleanup(server.server_close)
+        self.assertLess(elapsed, 1.0)
+        self.assertEqual(server.server_address[0], "127.0.0.1")
+        self.assertGreater(server.server_port, 0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(server.shutdown)
+        lan.verify_local_share(server.share_url, self.file.stat().st_size)
 
 
 if __name__ == "__main__":
