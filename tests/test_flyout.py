@@ -76,7 +76,17 @@ class FlyoutTests(unittest.TestCase):
             time.sleep(.01)
         pump_tk(self.widget)
         self.assertEqual(self.errors, [])
-        self.fail("condition did not become true before timeout")
+        status = self.widget._status_text
+        try:
+            label = getattr(self.widget, "_status", None)
+            if label is not None and label.winfo_exists():
+                status = label.cget("text")
+        except tk.TclError:
+            pass
+        self.fail(
+            "condition did not become true before timeout; "
+            f"share.url={self.widget.share.url!r}; view={self.widget.view!r}; status={status!r}"
+        )
 
     def test_empty_clipboard_reason_and_refresh(self):
         self.widget.show_popup()
