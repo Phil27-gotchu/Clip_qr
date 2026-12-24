@@ -78,6 +78,80 @@ class MacQrCopyTests(unittest.TestCase):
                 clipqr_qr.copy_macos_qr_image(Image.new("RGB", (2, 2)))
 
 
+class MacClipboardFileTests(unittest.TestCase):
+    def test_copied_url_is_not_treated_as_a_missing_file(self):
+        calls = []
+
+        def fake_capture(command):
+            calls.append(command)
+            if command[:3] == ["osascript", "-l", "JavaScript"]:
+                return ""
+            return "/https/::example.com/clipqr-mac"
+
+        with patch.object(clipqr.shutil, "which", return_value="/usr/bin/osascript"), \
+             patch.object(clipqr, "run_capture", side_effect=fake_capture), \
+             patch.object(clipqr.Path, "exists", return_value=False):
+            self.assertEqual(clipqr.macos_clipboard_files(), [])
+        self.assertEqual(len(calls), 2)
+        self.assertIn("«class furl»", " ".join(calls[1]))
+
+    def test_jxa_file_paths_are_kept(self):
+        with patch.object(clipqr.shutil, "which", return_value="/usr/bin/osascript"), \
+             patch.object(clipqr, "run_capture", return_value="/tmp/pass-share.txt\n"):
+            self.assertEqual(
+                clipqr.macos_clipboard_files(),
+                [clipqr.Path("/tmp/pass-share.txt")],
+            )
+
+    def test_long_clipboard_text_is_not_treated_as_a_file(self):
+        # A 400-character paragraph has no slash, so AppleScript turns it into
+        # one long POSIX path component. On Python 3.12 and 3.13, Path.exists()
+        # raises OSError (file name too long) instead of returning False.
+        text = ("plain ClipQR paragraph with no colon " * 20)[:400]
+        self.assertEqual(len(text), 400)
+        self.assertNotIn(":", text)
+        fake_path = "/" + text
+
+        def fake_capture(command):
+            if command[:3] == ["osascript", "-l", "JavaScript"]:
+                return ""
+            return fake_path
+
+        with patch.object(clipqr.shutil, "which", return_value="/usr/bin/osascript"), \
+             patch.object(clipqr, "run_capture", side_effect=fake_capture):
+            self.assertEqual(clipqr.macos_clipboard_files(), [])
+
+    def test_furl_fallback_keeps_an_existing_copied_file(self):
+        def fake_capture(command):
+            if command[:3] == ["osascript", "-l", "JavaScript"]:
+                return ""
+            return "/tmp/pass-share.txt"
+
+        with patch.object(clipqr.shutil, "which", return_value="/usr/bin/osascript"), \
+             patch.object(clipqr, "run_capture", side_effect=fake_capture), \
+             patch.object(clipqr.Path, "exists", return_value=True):
+            self.assertEqual(
+                clipqr.macos_clipboard_files(),
+                [clipqr.Path("/tmp/pass-share.txt")],
+            )
+
+    def test_clipboard_payload_uses_text_when_url_is_not_a_file(self):
+        with patch.object(clipqr.sys, "platform", "darwin"), \
+             patch.object(clipqr, "macos_clipboard_files", return_value=[]), \
+             patch.object(clipqr, "macos_clipboard_text",
+                          return_value="https://example.com/clipqr"):
+            self.assertEqual(
+                clipqr.clipboard_payload(),
+                ("text", "https://example.com/clipqr"),
+            )
+
+    def test_clipboard_payload_still_prefers_a_copied_file(self):
+        path = clipqr.Path("/tmp/pass-share.txt")
+        with patch.object(clipqr.sys, "platform", "darwin"), \
+             patch.object(clipqr, "macos_clipboard_files", return_value=[path]):
+            self.assertEqual(clipqr.clipboard_payload(), ("file", path))
+
+
 class MacLanTests(unittest.TestCase):
     def test_wifi_precedes_ethernet_and_skips_vpn_and_virtual(self):
         choices = clipqr.macos_lan_choices(HARDWARE, IFCONFIG)

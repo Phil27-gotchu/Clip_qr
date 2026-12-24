@@ -38,6 +38,13 @@ class TrayPopupIntegrationTests(unittest.TestCase):
         self.host = clipqr_tray.TrayHost(self.widget)
         self.addCleanup(self.host.stop)
         self.widget.on_activity = self.host.set_active
+        # This integration path expects the Windows/Linux chooser on tray open.
+        gui_platform = patch.object(clipqr_gui.sys, "platform", "win32")
+        tray_platform = patch.object(clipqr_tray.sys, "platform", "win32")
+        gui_platform.start()
+        tray_platform.start()
+        self.addCleanup(gui_platform.stop)
+        self.addCleanup(tray_platform.stop)
 
     def _cleanup_widget(self):
         try:

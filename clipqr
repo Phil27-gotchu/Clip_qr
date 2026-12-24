@@ -992,7 +992,18 @@ def macos_clipboard_files() -> list[Path]:
     if out:
         line = out.strip()
         if line:
-            return [Path(line)]
+            path = Path(line)
+            # AppleScript coerces any clipboard string into a POSIX path, so a
+            # copied URL becomes a missing file such as /https/::example.com.
+            # Keep this fallback only when that path is a real filesystem entry.
+            # Python 3.12 and 3.13 raise OSError for a name longer than NAME_MAX;
+            # treat that the same as a missing path so long text stays text.
+            try:
+                exists = path.exists()
+            except OSError:
+                exists = False
+            if exists:
+                return [path]
     return []
 
 

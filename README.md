@@ -270,7 +270,7 @@ macOS has a menu-bar app and the existing CLI. The GNOME Shell extension does no
 
 ### Requirements
 
-- For the packaged app, download the `.dmg` from a Mac CI artifact or a later release. For source use, install Python 3 with Tk from https://www.python.org/downloads/ or with Homebrew: `brew install python-tk`.
+- For the packaged app, download the `.dmg` from a Mac CI artifact or a later release. For source use, install Python 3 with Tk from https://www.python.org/downloads/ or with Homebrew: `brew install python-tk`. Homebrew Python 3.12 and later need the matching `python-tk@3.x` formula if `import tkinter` fails.
 - Clipboard text uses the built-in `pbpaste` command.
 - A copied file uses the built-in `osascript` pasteboard tools.
 - The source menu-bar app also needs Pillow, pystray, and Cocoa support from `requirements-macos.txt`.
@@ -279,6 +279,7 @@ Confirm the tools:
 
 ```bash
 python3 --version
+python3 -c "import tkinter; print(tkinter.TkVersion)"
 which pbpaste osascript
 ```
 
@@ -297,9 +298,20 @@ Opening the panel reads the clipboard and shows the QR immediately. Copy a singl
 
 If a phone cannot open a local file link, allow incoming connections if macOS Firewall asks, and keep both devices on the same Wi-Fi.
 
-From source, install the Mac dependencies first:
+From source, install the Mac dependencies first.
+
+python.org Python:
 
 ```bash
+python3 -m pip install -r requirements-macos.txt
+python3 ./clipqr_tray.py
+```
+
+Homebrew Python refuses a system-wide `pip install` with `externally-managed-environment`. Use a virtual environment:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python3 -m pip install -r requirements-macos.txt
 python3 ./clipqr_tray.py
 ```
@@ -344,9 +356,11 @@ python3 ./clipqr --file ~/document.pdf
 
 ### Build on a Mac
 
-On Apple Silicon:
+On Apple Silicon, install the Mac dependencies first. python.org Python can use `python3 -m pip install -r requirements-macos.txt`. Homebrew Python needs the same virtual environment as the source menu-bar app:
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 python3 -m pip install -r requirements-macos.txt
 chmod +x packaging/macos/build.sh
 ./packaging/macos/build.sh 1.2.3
@@ -398,7 +412,7 @@ The Windows tray chooser checks the clipboard when opened. Select **Clipboard** 
 - Windows clipboard access uses PowerShell `Get-Clipboard`. Copied files from Explorer need `Get-Clipboard -Format FileDropList`, which Windows 10 and later provide.
 - Running the Windows GUI from source requires Python with Tk. The python.org installer includes Tk.
 - macOS clipboard text uses `pbpaste`. Copied files use `osascript` to read the pasteboard. The Mac menu-bar app copies a QR image with `osascript` and AppKit.
-- Running the Mac GUI from source requires Python with Tk.
+- Running the Mac GUI from source requires Python with Tk. Homebrew Python also needs a virtual environment for `pip install`.
 - Local file sharing works on the same Wi-Fi or LAN. A firewall that blocks the temporary TCP port will stop a local download. Internet sharing requires both devices to be able to reach the upload provider.
 - Each local share uses a new random download link. Anyone with the link can download the file while sharing is active. Local links use HTTP, so the link and file are not encrypted in transit.
 - The terminal QR needs a UTF-8 terminal with a font that can draw block characters. On Windows, use Windows Terminal.

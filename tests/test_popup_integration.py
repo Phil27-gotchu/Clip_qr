@@ -52,6 +52,10 @@ class PopupIntegrationTests(unittest.TestCase):
         self.errors = []
         self.widget.report_callback_exception = lambda *args: self.errors.append(args)
         self.addCleanup(self._shutdown)
+        # Chooser-first popup behavior is the Windows/Linux tray path.
+        platform = patch.object(gui.sys, "platform", "win32")
+        platform.start()
+        self.addCleanup(platform.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name) / "shared file.txt"

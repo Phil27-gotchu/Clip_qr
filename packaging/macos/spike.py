@@ -25,7 +25,6 @@ def main() -> int:
     import clipqr_tray
 
     backend = clipqr_gui.load_clipqr()
-    clipqr_tray._macos_hide_dock()
 
     image = clipqr_qr.render_matrix(backend.qr_matrix("ClipQR Mac spike"), 256)
     clipqr_qr.copy_macos_qr_image(image)
@@ -45,6 +44,7 @@ def main() -> int:
     print("If macOS asks about incoming connections, allow ClipQR/Python.")
 
     root = tk.Tk()
+    clipqr_tray._macos_hide_dock()
     root.title("ClipQR spike")
     root.overrideredirect(True)
     width, height = 300, 180
@@ -65,10 +65,13 @@ def main() -> int:
     host._position_popup(work, (width, height))
     root.after(20000, root.destroy)
 
+    icon = None
     try:
         import pystray
         icon = pystray.Icon("ClipQR", clipqr_tray.icon_image(64), "ClipQR spike")
-        threading.Thread(target=icon.run, daemon=True).start()
+        icon.run_detached(setup=lambda _icon: None)
+        icon.visible = True
+        clipqr_tray._macos_hide_dock()
         print("Menu-bar icon started. Confirm there is no Dock icon.")
     except Exception as error:
         print("pystray menu-bar icon could not start:", error)
@@ -80,7 +83,8 @@ def main() -> int:
         server.shutdown()
         server.server_close()
         try:
-            icon.stop()
+            if icon is not None:
+                icon.stop()
         except Exception:
             pass
     return 0

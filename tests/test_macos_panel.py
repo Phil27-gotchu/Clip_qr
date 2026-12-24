@@ -4,6 +4,7 @@ import tkinter as tk
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
+import inspect
 
 import clipqr_gui as gui
 import clipqr_tray as tray
@@ -109,6 +110,23 @@ class MacTrayPositionTests(unittest.TestCase):
         with patch.object(tray.sys, "platform", "darwin"):
             host._position_popup(host._work_area)
         root.geometry.assert_called_once_with("+1131+37")
+
+
+class MacLaunchOrderTests(unittest.TestCase):
+    def test_spike_creates_tk_before_hiding_the_dock(self):
+        source = Path(__file__).resolve().parents[1] / "packaging" / "macos" / "spike.py"
+        text = source.read_text(encoding="utf-8")
+        tk_at = text.index("root = tk.Tk()")
+        hide_at = text.index("clipqr_tray._macos_hide_dock()")
+        self.assertLess(tk_at, hide_at)
+        self.assertIn("run_detached(setup=lambda _icon: None)", text)
+        self.assertNotIn("threading.Thread(target=icon.run", text)
+
+    def test_tray_main_source_creates_widget_before_hiding_the_dock(self):
+        source = inspect.getsource(tray.main)
+        widget_at = source.index("widget = ClipQRWidget(tray=True)")
+        hide_at = source.index("_macos_hide_dock()")
+        self.assertLess(widget_at, hide_at)
 
 
 if __name__ == "__main__":

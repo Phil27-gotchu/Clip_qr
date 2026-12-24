@@ -71,6 +71,59 @@ class TrayHostTests(unittest.TestCase):
         self.widget.shutdown.assert_called_once_with()
         self.host._icon.stop.assert_called_once_with()
 
+    def test_darwin_start_runs_detached_on_the_calling_thread(self):
+        icon = Mock()
+        with patch.object(self.host, "_create_icon", return_value=icon), \
+             patch.object(tray.sys, "platform", "darwin"), \
+             patch.object(tray, "_macos_hide_dock") as hide, \
+             patch.object(tray.threading, "Thread") as thread:
+            self.host.start()
+        icon.run_detached.assert_called_once()
+        self.assertEqual(icon.run_detached.call_args.kwargs.get("setup")(icon), None)
+        icon.run.assert_not_called()
+        thread.assert_not_called()
+        hide.assert_called()
+        self.assertTrue(icon.visible)
+
+    def test_non_darwin_start_keeps_the_background_tray_thread(self):
+        icon = Mock()
+        worker = Mock()
+        with patch.object(self.host, "_create_icon", return_value=icon), \
+             patch.object(tray.sys, "platform", "linux"), \
+             patch.object(tray.threading, "Thread", return_value=worker) as thread:
+            self.host.start()
+        thread.assert_called_once()
+        self.assertEqual(thread.call_args.kwargs.get("target"), icon.run)
+        worker.start.assert_called_once_with()
+        icon.run_detached.assert_not_called()
+
+    def test_darwin_main_creates_tk_before_hiding_the_dock(self):
+        order = []
+        widget = Mock()
+        host = Mock()
+        gui = types.SimpleNamespace(ClipQRWidget=Mock(side_effect=lambda tray=True: order.append("tk") or widget))
+        with patch.object(tray.sys, "platform", "darwin"), \
+             patch.dict(sys.modules, {"clipqr_gui": gui}), \
+             patch.object(tray, "_macos_hide_dock", side_effect=lambda: order.append("dock")), \
+             patch.object(tray, "TrayHost", return_value=host):
+            self.assertEqual(tray.main([]), 0)
+        self.assertEqual(order[:2], ["tk", "dock"])
+        host.start.assert_called_once_with()
+        widget.mainloop.assert_called_once_with()
+        host.stop.assert_called_once_with()
+
+    def test_non_darwin_main_does_not_stop_the_tray_after_mainloop(self):
+        widget = Mock()
+        host = Mock()
+        gui = types.SimpleNamespace(ClipQRWidget=Mock(return_value=widget))
+        with patch.object(tray.sys, "platform", "win32"), \
+             patch.dict(sys.modules, {"clipqr_gui": gui}), \
+             patch.object(tray, "TrayHost", return_value=host):
+            self.assertEqual(tray.main([]), 0)
+        host.start.assert_called_once_with()
+        widget.mainloop.assert_called_once_with()
+        host.stop.assert_not_called()
+
     def test_resize_reanchors_only_for_changed_size_to_cached_area(self):
         self.host._work_area = (-1920, 0, 0, 1040)
         self.host._last_size = (240, 320)
@@ -86,7 +139,8 @@ class TrayHostTests(unittest.TestCase):
     def test_position_uses_cached_negative_origin_area(self):
         self.root.winfo_width.return_value = 240
         self.root.winfo_height.return_value = 320
-        self.host._position_popup((-1920, 0, 0, 1040))
+        with patch.object(tray.sys, "platform", "win32"):
+            self.host._position_popup((-1920, 0, 0, 1040))
         self.root.geometry.assert_called_once_with("+-240+711")
 
     def test_native_notify_icon_rect_is_two_part_payload_and_queues_activation(self):
@@ -141,7 +195,8 @@ class TrayHostTests(unittest.TestCase):
         self.root.winfo_height.return_value = 200
         self.host._dpi = 144
         self.host._icon_rect = (-1000, 300, -980, 320)
-        self.host._position_popup((-1200, 0, 0, 900))
+        with patch.object(tray.sys, "platform", "win32"):
+            self.host._position_popup((-1200, 0, 0, 900))
         self.root.geometry.assert_called_once_with("+-1140+86")
 
     def test_position_fallback_uses_activation_point_and_reflows_on_height(self):
@@ -154,7 +209,8 @@ class TrayHostTests(unittest.TestCase):
             self.root.winfo_viewable.return_value = True
             self.host._on_configure(types.SimpleNamespace(widget=self.root, width=300, height=250))
             position.assert_called_once_with((-500, 0, 0, 700), (300, 250))
-        self.host._position_popup((-500, 0, 0, 700), (300, 250))
+        with patch.object(tray.sys, "platform", "win32"):
+            self.host._position_popup((-500, 0, 0, 700), (300, 250))
         self.assertEqual(self.root.geometry.call_args.args[0], "+-300+241")
 
     def test_real_tk_height_changes_stay_above_synthetic_icon(self):
@@ -174,18 +230,19 @@ class TrayHostTests(unittest.TestCase):
         host._dpi = 192
         root.deiconify()
         root.update_idletasks()
-        host._position_popup(area, (160, 100))
-        root.update_idletasks()
-        short_y = root.winfo_rooty()
-        self.assertGreaterEqual(short_y, area[1])
-        self.assertLess(short_y + root.winfo_height(), 500)
-        root.geometry("160x300")
-        root.update()
-        host._on_configure(types.SimpleNamespace(widget=root, width=160, height=300))
-        root.update()
-        tall_y = root.winfo_rooty()
-        self.assertLess(tall_y, short_y, "taller popup must move up while remaining icon-anchored")
-        self.assertLess(tall_y + root.winfo_height(), 500)
+        with patch.object(tray.sys, "platform", "win32"):
+            host._position_popup(area, (160, 100))
+            root.update_idletasks()
+            short_y = root.winfo_rooty()
+            self.assertGreaterEqual(short_y, area[1])
+            self.assertLess(short_y + root.winfo_height(), 500)
+            root.geometry("160x300")
+            root.update()
+            host._on_configure(types.SimpleNamespace(widget=root, width=160, height=300))
+            root.update()
+            tall_y = root.winfo_rooty()
+            self.assertLess(tall_y, short_y, "taller popup must move up while remaining icon-anchored")
+            self.assertLess(tall_y + root.winfo_height(), 500)
 
     def test_shutdown_ignores_late_tray_callbacks(self):
         scheduled = self.root.after.call_count
@@ -218,7 +275,8 @@ class TrayHostTests(unittest.TestCase):
             Icon=lambda name, image, title, menu: types.SimpleNamespace(
                 name=name, image=image, title=title, menu=menu, run=Mock(), stop=Mock()),
         )
-        with patch.dict(sys.modules, {"pystray": fake_pystray}):
+        with patch.dict(sys.modules, {"pystray": fake_pystray}), \
+             patch.object(tray.sys, "platform", "win32"):
             icon = self.host._create_icon()
         visible = [item.text for item in icon.menu.items if item.visible]
         self.assertEqual(visible, ["Quit"])

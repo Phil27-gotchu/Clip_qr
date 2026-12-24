@@ -341,6 +341,18 @@ class TrayHost:
 
     def start(self):
         self._icon = self._create_icon()
+        if sys.platform == "darwin":
+            # NSApplication must stay on the main thread. Tk already owns that
+            # loop, so attach the menu-bar item without a background NSApp.run().
+            # Default pystray setup sets visible=True on a helper thread.
+            # Keep that off the helper thread; the next line shows the icon here.
+            self._icon.run_detached(setup=lambda icon: None)
+            try:
+                self._icon.visible = True
+            except Exception:
+                pass
+            _macos_hide_dock()
+            return
         self._thread = threading.Thread(target=self._icon.run, daemon=True)
         self._thread.start()
 
@@ -396,6 +408,8 @@ class TrayHost:
                 _round_windows_corners(self.root)
                 self._position_popup(self._work_area)
                 self.root.focus_force()
+                if sys.platform == "darwin":
+                    _macos_hide_dock()
             elif action == "active":
                 if value == self._active:
                     continue
@@ -406,6 +420,11 @@ class TrayHost:
             elif action == "quit":
                 self.stop()
                 self.widget.shutdown()
+                if sys.platform == "darwin":
+                    try:
+                        self.root.quit()
+                    except Exception:
+                        pass
                 return
         if not self._stopping:
             self._drain_after = self.root.after(40, self._drain)
@@ -427,7 +446,17 @@ class TrayHost:
             except queue.Empty:
                 break
         if self._icon is not None:
-            self._icon.stop()
+            if sys.platform == "darwin":
+                try:
+                    self._icon.stop()
+                except Exception:
+                    pass
+                try:
+                    self._icon.visible = False
+                except Exception:
+                    pass
+            else:
+                self._icon.stop()
 
 
 def _macos_hide_dock():
@@ -489,14 +518,18 @@ def main(argv=None):
                 traceback.print_exc(file=sys.stderr)
             return 1
     _enable_per_monitor_dpi()
+    from clipqr_gui import ClipQRWidget
+    # Tk must create NSApplication first. AppKit before Tk crashes on macOS 26
+    # with -[NSApplication macOSVersion]: unrecognized selector.
+    widget = ClipQRWidget(tray=True)
     if sys.platform == "darwin":
         _macos_hide_dock()
-    from clipqr_gui import ClipQRWidget
-    widget = ClipQRWidget(tray=True)
     host = TrayHost(widget)
     widget.on_activity = host.set_active
     host.start()
     widget.mainloop()
+    if sys.platform == "darwin":
+        host.stop()
     return 0
 
 

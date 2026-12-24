@@ -52,6 +52,11 @@ class FlyoutTests(unittest.TestCase):
         self.errors = []
         self.widget.report_callback_exception = lambda *args: self.errors.append(args)
         self.addCleanup(self._shutdown)
+        # These cases cover the Windows/Linux chooser. Mac tray open shows the
+        # clipboard QR immediately, which is covered by test_macos_panel.
+        platform = patch.object(gui.sys, "platform", "win32")
+        platform.start()
+        self.addCleanup(platform.stop)
 
     def _shutdown(self):
         try:
