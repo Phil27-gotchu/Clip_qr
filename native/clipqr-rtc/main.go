@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/webrtc/v4"
@@ -42,6 +43,7 @@ type controlMsg struct {
 var (
 	outMu         sync.Mutex
 	outW          = bufio.NewWriterSize(os.Stdout, ioBufSize)
+	outBroken     atomic.Bool
 	gatherTimeout = 15 * time.Second
 )
 
@@ -56,21 +58,32 @@ func waitGather(done <-chan struct{}, timeout time.Duration) bool {
 	}
 }
 
-func writeFrame(kind byte, payload []byte) error {
-	outMu.Lock()
-	defer outMu.Unlock()
+func writeFrameTo(w *bufio.Writer, kind byte, payload []byte) error {
 	var hdr [5]byte
 	hdr[0] = kind
 	binary.BigEndian.PutUint32(hdr[1:], uint32(len(payload)))
-	if _, err := outW.Write(hdr[:]); err != nil {
+	if _, err := w.Write(hdr[:]); err != nil {
 		return err
 	}
 	if len(payload) > 0 {
-		if _, err := outW.Write(payload); err != nil {
+		if _, err := w.Write(payload); err != nil {
 			return err
 		}
 	}
-	return outW.Flush()
+	return w.Flush()
+}
+
+func writeFrame(kind byte, payload []byte) error {
+	outMu.Lock()
+	defer outMu.Unlock()
+	if outBroken.Load() {
+		return io.ErrClosedPipe
+	}
+	if err := writeFrameTo(outW, kind, payload); err != nil {
+		outBroken.Store(true)
+		return err
+	}
+	return nil
 }
 
 func emitControl(msg controlMsg) {
@@ -78,7 +91,9 @@ func emitControl(msg controlMsg) {
 	if err != nil {
 		return
 	}
-	_ = writeFrame(frameControl, data)
+	if err := writeFrame(frameControl, data); err != nil {
+		outBroken.Store(true)
+	}
 }
 
 func readFrame(r *bufio.Reader) (byte, []byte, error) {
@@ -261,14 +276,20 @@ func main() {
 							closeAll()
 							return
 						}
-						_ = writeFrame(frameText, m.Data)
+						if err := writeFrame(frameText, m.Data); err != nil {
+							closeAll()
+							return
+						}
 					} else {
 						if len(m.Data) > maxBinaryBytes {
 							emitControl(controlMsg{Op: "state", State: "failed", Diagnostic: "oversized"})
 							closeAll()
 							return
 						}
-						_ = writeFrame(frameBinary, m.Data)
+						if err := writeFrame(frameBinary, m.Data); err != nil {
+							closeAll()
+							return
+						}
 					}
 				})
 
@@ -335,7 +356,10 @@ func main() {
 			ch := dc
 			mu.Unlock()
 			if ch != nil && ch.ReadyState() == webrtc.DataChannelStateOpen {
-				_ = ch.SendText(string(payload))
+				if err := ch.SendText(string(payload)); err != nil {
+					emitControl(controlMsg{Op: "state", State: "failed", Diagnostic: "send_failed"})
+					closeAll()
+				}
 			}
 
 		case frameBinary:
@@ -343,7 +367,10 @@ func main() {
 			ch := dc
 			mu.Unlock()
 			if ch != nil && ch.ReadyState() == webrtc.DataChannelStateOpen {
-				_ = ch.Send(payload)
+				if err := ch.Send(payload); err != nil {
+					emitControl(controlMsg{Op: "state", State: "failed", Diagnostic: "send_failed"})
+					closeAll()
+				}
 			}
 		}
 	}
