@@ -414,6 +414,18 @@ class Receiver:
                             self._trust_store.save(device)
                             trace("controller", "trust_saved", device_id=device.device_id)
                             self._emit("trusted_saved", {"device_id": device.device_id})
+                        except ValueError as exc:
+                            trace("controller", "trust_save_failed", exc=exc)
+                            self._emit(
+                                "trusted_save_failed",
+                                {
+                                    "message": (
+                                        "Could not remember phone: trusted_devices.json is "
+                                        "corrupted. Click 'Forget trusted phone' or delete "
+                                        "%LOCALAPPDATA%\\ClipQR\\trusted_devices.json and pair again."
+                                    )
+                                },
+                            )
                         except Exception as exc:  # noqa: BLE001
                             trace("controller", "trust_save_failed", exc=exc)
                     else:

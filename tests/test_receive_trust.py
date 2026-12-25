@@ -126,6 +126,25 @@ class TrustCryptoTests(unittest.TestCase):
             saved_ids = {d.device_id for d in store.list_devices()}
             self.assertEqual(saved_ids, {d.device_id for d in devices})
 
+    def test_gui_handles_trusted_save_failed_without_crashing(self) -> None:
+        from clipqr_gui import ClipQRWidget
+
+        fake = type(
+            "FakeApp",
+            (),
+            {
+                "_status_text": "",
+                "_status": None,
+                "_receive_generation": 0,
+                "_closed": False,
+                "_receive_view": "connected",
+            },
+        )()
+        fake._set_status = lambda text: ClipQRWidget._set_status(fake, text)
+        msg = "Could not remember phone: trusted_devices.json is corrupted."
+        ClipQRWidget._receive_event(fake, 0, "trusted_save_failed", {"message": msg})
+        self.assertEqual(fake._status_text, msg)
+
 
 class TransferApprovalTests(unittest.TestCase):
     def test_text_requires_accept_or_decline(self) -> None:
