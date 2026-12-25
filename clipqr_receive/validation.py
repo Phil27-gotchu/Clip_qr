@@ -203,23 +203,38 @@ def _check_pdf(source: BinaryIO) -> None:
         carry = raw[-64:]
 
 
+_RTF_DANGEROUS_FLDINST_RE = re.compile(
+    rb"\\fldinst(?![a-z]).{0,64}\b(?:ddeauto|dde|includepicture|includetext|link)\b",
+    re.DOTALL,
+)
+
+
 def _check_rtf(source: BinaryIO, size: int) -> None:
     head = _read_at(source, 0, 16)
     if not head.startswith(b"{\\rtf"):
         trace("validate", "rejected", reason="rtf_bad_header", ext="rtf", size=size)
         raise ValueError("File content does not match its filename.")
     carry = b""
-    active = (b"\\object", b"\\objdata", b"\\objemb", b"\\objlink", b"\\objautlink")
+    active = (
+        b"\\object",
+        b"\\objdata",
+        b"\\objemb",
+        b"\\objlink",
+        b"\\objautlink",
+        b"\\objclass",
+        b"\\objocx",
+        b"\\template",
+    )
     source.seek(0)
     while True:
         block = source.read(64 * 1024)
         if not block:
             return
         sample = (carry + block).lower()
-        if any(marker in sample for marker in active):
+        if any(marker in sample for marker in active) or _RTF_DANGEROUS_FLDINST_RE.search(sample):
             trace("validate", "rejected", reason="rtf_active_content", ext="rtf", size=size)
             raise ValueError("Active RTF content is not accepted.")
-        carry = sample[-32:]
+        carry = sample[-96:]
 
 
 def validate_content(path: Path, name: str, handle: BinaryIO | None = None) -> None:
