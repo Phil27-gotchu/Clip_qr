@@ -229,7 +229,6 @@ def _inspect_pdf_objstm(source: BinaryIO) -> None:
     stream_count = 0
     total_inflated = 0
     carry = b""
-    base_offset = 0
     scan_pos = 0
     while True:
         source.seek(scan_pos)
@@ -362,7 +361,6 @@ def _inspect_pdf_objstm(source: BinaryIO) -> None:
             ) from exc
         scan_pos = end_offset if end_offset is not None else source.tell()
         carry = b""
-        _ = base_offset
 
 
 def _check_pdf(source: BinaryIO) -> None:
@@ -388,7 +386,7 @@ def _check_pdf(source: BinaryIO) -> None:
     if has_encrypt:
         _LOG.warning("PDF is encrypted; compressed object streams were not inspected.")
         trace("validate", "pdf_uninspected", reason="encrypted")
-    if has_objstm:
+    elif has_objstm:
         _inspect_pdf_objstm(source)
 
 
