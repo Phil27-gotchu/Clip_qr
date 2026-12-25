@@ -129,6 +129,38 @@ class WidgetBehaviorTests(unittest.TestCase):
         widget._render("Hidden LAN", "must remain hidden")
         self.assertEqual(widget.on_activity.call_args_list[-1].args, (True,))
 
+    def test_shutdown_releases_tk_variables_and_images_on_main_thread(self):
+        import tkinter as tk
+
+        from PIL import Image, ImageTk
+
+        try:
+            widget = gui.ClipQRWidget(clipqr=gui.load_clipqr(), tray=True)
+        except tk.TclError as error:
+            self.skipTest(f"Tk display is unavailable: {error}")
+        link_var = widget.link_var
+        wifi_var = tk.StringVar(master=widget, value="WPA")
+        remember_var = tk.BooleanVar(master=widget, value=False)
+        qr_img = ImageTk.PhotoImage(Image.new("RGB", (8, 8), "white"), master=widget)
+        recv_img = ImageTk.PhotoImage(Image.new("RGB", (8, 8), "white"), master=widget)
+        widget._wifi_security = wifi_var
+        widget._receive_remember_var = remember_var
+        widget._qr_image = qr_img
+        widget._receive_qr = recv_img
+
+        widget.shutdown()
+
+        for var in (link_var, wifi_var, remember_var):
+            self.assertIsNone(var._tk)
+            self.assertIsNone(var._root)
+        for img in (qr_img, recv_img):
+            self.assertIsNone(getattr(img, "_PhotoImage__photo").name)
+        self.assertIsNone(widget.link_var)
+        self.assertIsNone(widget._wifi_security)
+        self.assertIsNone(widget._receive_remember_var)
+        self.assertIsNone(widget._qr_image)
+        self.assertIsNone(widget._receive_qr)
+
 
 if __name__ == "__main__":
     unittest.main()

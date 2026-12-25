@@ -241,8 +241,8 @@ class ReceiveViews:
             self._receive_approve_code = getattr(self, "_receive_code", "")
             label("This phone can send files, links and text to this PC during this session.",
                   "muted", pady=(0, px(5)))
-            if not hasattr(self, "_receive_remember_var"):
-                self._receive_remember_var = tk.BooleanVar(value=False)
+            if not hasattr(self, "_receive_remember_var") or self._receive_remember_var is None:
+                self._receive_remember_var = tk.BooleanVar(master=self, value=False)
             remember_cb = tk.Checkbutton(
                 content,
                 text="Remember this phone for 1-tap reconnect",

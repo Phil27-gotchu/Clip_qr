@@ -160,6 +160,54 @@ def _is_valid_receive_origin(origin: object) -> bool:
         return False
 
 
+def _release_tk_var(var: Any) -> None:
+    """Unset a Tk Variable on the main thread so GC cannot call Tcl later."""
+    if var is None:
+        return
+    tk_app = getattr(var, "_tk", None)
+    if tk_app is not None:
+        try:
+            if tk_app.getboolean(tk_app.call("info", "exists", var._name)):
+                tk_app.globalunsetvar(var._name)
+            commands = getattr(var, "_tclCommands", None)
+            if commands is not None:
+                for cmd in commands:
+                    tk_app.deletecommand(cmd)
+                var._tclCommands = None
+        except tk.TclError:
+            pass
+        var._tk = None
+    var._root = None
+
+
+def _release_photo_image(image: Any) -> None:
+    """Delete a PhotoImage on the main thread so GC cannot call Tcl later."""
+    if image is None:
+        return
+    photo = getattr(image, "_PhotoImage__photo", None)
+    if photo is not None:
+        name = getattr(photo, "name", None)
+        if name:
+            photo.name = None
+            try:
+                photo.tk.call("image", "delete", name)
+            except (AttributeError, RuntimeError, tk.TclError):
+                pass
+
+
+def _release_widget_images(widget: Any) -> None:
+    """Recursively release any `.image` PhotoImages attached to widgets."""
+    try:
+        children = widget.winfo_children()
+    except tk.TclError:
+        children = ()
+    for child in children:
+        _release_widget_images(child)
+    if hasattr(widget, "image"):
+        _release_photo_image(widget.image)
+        widget.image = None
+
+
 class ClipQRWidget(ReceiveViews, tk.Tk):
 
     def __init__(self, clipqr: Any | None = None, *, tray: bool = False,
@@ -202,7 +250,7 @@ class ClipQRWidget(ReceiveViews, tk.Tk):
         self._receive_message = ""
         self._wifi_values = ("", "WPA", "")
         self.dialog_open = False
-        self.link_var = tk.StringVar(value="")
+        self.link_var = tk.StringVar(master=self, value="")
         self.title("ClipQR")
         self.resizable(False, False)
         self.minsize(300, 1)
@@ -259,9 +307,11 @@ class ClipQRWidget(ReceiveViews, tk.Tk):
         self.panel.configure(bg=self.ui.colors["bg"])
         self.panel.pack_configure(padx=px(15)-1, pady=px(15)-1)
         for child in self.panel.winfo_children():
+            _release_widget_images(child)
             child.destroy()
         self.action_buttons = []
         if self.view != "result":
+            _release_photo_image(self._qr_image)
             self._qr_image = self._pil_qr = self._current_link = None
         frame = tk.Frame(self.panel, bg=self.ui.colors["bg"])
         frame.pack(fill="both", expand=True)
@@ -386,7 +436,8 @@ class ClipQRWidget(ReceiveViews, tk.Tk):
             self._progress.pack(fill="x", pady=self.ui.px(6)); self._progress["value"] = self._upload_percent
             self._button(self._form, "Cancel upload", self.cancel_upload).pack(fill="x")
         elif self.view == "wifi":
-            self._wifi_security = tk.StringVar(value=self._wifi_values[1])
+            _release_tk_var(getattr(self, "_wifi_security", None))
+            self._wifi_security = tk.StringVar(master=self, value=self._wifi_values[1])
             self._label(self._form, "Network name (SSID)").pack(anchor="w")
             field = dict(bg=self.ui.colors["card"], fg=self.ui.colors["fg"],
                          insertbackground=self.ui.colors["fg"], font=self.ui.font(13),
@@ -653,6 +704,7 @@ class ClipQRWidget(ReceiveViews, tk.Tk):
                 import clipqr_qr
                 matrix = self.clipqr.qr_matrix(str(data["url"]))
                 image = clipqr_qr.render_matrix(matrix, self.ui.px(128))
+                _release_photo_image(self._receive_qr)
                 self._receive_qr = ImageTk.PhotoImage(image, master=self)
                 self._receive_deadline = _receive_expiry(data)
                 self._receive_relay_available = bool(data.get("relay_available", True))
@@ -680,6 +732,7 @@ class ClipQRWidget(ReceiveViews, tk.Tk):
 
                     matrix = self.clipqr.qr_matrix(str(data["url"]))
                     image = clipqr_qr.render_matrix(matrix, self.ui.px(128))
+                    _release_photo_image(self._receive_qr)
                     self._receive_qr = ImageTk.PhotoImage(image, master=self)
                 except Exception:  # noqa: BLE001
                     self._receive_qr = None
@@ -826,6 +879,7 @@ class ClipQRWidget(ReceiveViews, tk.Tk):
             has_receiver=self._receiver is not None,
         )
         self._receive_generation += 1
+        _release_photo_image(self._receive_qr)
         self._receive_qr = None
         self._receive_code = ""
         self._receive_items.clear()
@@ -1005,10 +1059,13 @@ class ClipQRWidget(ReceiveViews, tk.Tk):
                 matrix = self.clipqr.qr_matrix(payload)
                 self._pil_qr = clipqr_qr.render_matrix(matrix, 512)
                 display = clipqr_qr.render_matrix(matrix, self.ui.px(140))
+                _release_photo_image(self._qr_image)
                 self._qr_image = ImageTk.PhotoImage(display, master=self)
             else:
+                _release_photo_image(self._qr_image)
                 self._qr_image = None
         except Exception as error:
+            _release_photo_image(self._qr_image)
             self._qr_image = None
             payload = None
             caption, status = "Could not create QR code", str(error)
@@ -1433,9 +1490,23 @@ class ClipQRWidget(ReceiveViews, tk.Tk):
         if self.tray:
             self.withdraw()
             for child in self.panel.winfo_children():
+                _release_widget_images(child)
                 child.destroy()
         else:
             self.shutdown()
+
+    def _release_tk_resources(self) -> None:
+        """Detach Tk Variables and PhotoImages on the main thread before destroy."""
+        try:
+            _release_widget_images(self.panel)
+        except tk.TclError:
+            pass
+        for img_attr in ("_qr_image", "_receive_qr"):
+            _release_photo_image(getattr(self, img_attr, None))
+            setattr(self, img_attr, None)
+        for var_attr in ("link_var", "_wifi_security", "_receive_remember_var"):
+            _release_tk_var(getattr(self, var_attr, None))
+            setattr(self, var_attr, None)
 
     def shutdown(self) -> None:
         if self._shutdown_started:
@@ -1455,6 +1526,7 @@ class ClipQRWidget(ReceiveViews, tk.Tk):
                 except tk.TclError:
                     pass
                 setattr(self, timer_name, None)
+        self._release_tk_resources()
         try:
             self.share.shutdown()
         finally:

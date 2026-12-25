@@ -305,6 +305,7 @@ def notify(root, kind, value, on_copy, on_review):
     tile.pack(side="left", padx=(0, 8), pady=1)
     tile.pack_propagate(False)
     glyph_img = None
+    icon_lbl = None
     try:
         from PIL import ImageTk
 
@@ -330,9 +331,20 @@ def notify(root, kind, value, on_copy, on_review):
             dismiss_after = None
 
     def _destroy_now():
-        nonlocal alive
+        nonlocal alive, glyph_img, icon_lbl
         alive = False
         _cancel_dismiss()
+        if icon_lbl is not None:
+            icon_lbl.image = None
+            icon_lbl = None
+        if glyph_img is not None:
+            photo = getattr(glyph_img, "_PhotoImage__photo", None)
+            if photo is not None and getattr(photo, "name", None):
+                name = photo.name
+                photo.name = None
+                with contextlib.suppress(tk.TclError, RuntimeError, AttributeError):
+                    photo.tk.call("image", "delete", name)
+            glyph_img = None
         getattr(root, "_clipqr_toasts", set()).discard(close)
         with contextlib.suppress(tk.TclError):
             toast.destroy()
