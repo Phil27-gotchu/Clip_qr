@@ -1,0 +1,142 @@
+name: Signaling
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signaling-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test signaling service
+        run: |
+          python -m pip install --disable-pip-version-check uv
+          uv run --no-project --isolated --with-requirements signaling/requirements.txt \
+            python -B -m unittest discover -s signaling/tests -v
+      - name: Lint signaling service and workflow
+        run: |
+          uvx ruff check signaling
+          uvx --from actionlint-py actionlint .github/workflows/signaling.yml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test phone scripts and bundled hash
+        run: |
+          node --check mobile/app.js
+          node --check mobile/check.js
+          node --test tests/test_receive_mobile.mjs
+      - name: Resolve image metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          image_repo="$(printf '%s' "ghcr.io/${GITHUB_REPOSITORY_OWNER}/clipqr-signal" | tr '[:upper:]' '[:lower:]')"
+          echo "image_repo=${image_repo}" >> "$GITHUB_OUTPUT"
+          echo "local_image=clipqr-signal:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      - name: Build signaling image
+        shell: bash
+        env:
+          IMAGE_REPO: ${{ steps.meta.outputs.image_repo }}
+          LOCAL_IMAGE: ${{ steps.meta.outputs.local_image }}
+        run: |
+          set -euo pipefail
+          docker build --pull=false --platform linux/amd64 \
+            -f signaling/Dockerfile \
+            --build-arg "GIT_SHA=${GITHUB_SHA}" \
+            --build-arg "VERSION=${GITHUB_SHA}" \
+            -t "${LOCAL_IMAGE}" \
+            .
+          revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "${LOCAL_IMAGE}")"
+          if [ "${revision}" != "${GITHUB_SHA}" ]; then
+            echo "Image revision label mismatch: ${revision}" >&2
+            exit 1
+          fi
+      - name: Verify image version and mobile assets on loopback
+        env:
+          LOCAL_IMAGE: ${{ steps.meta.outputs.local_image }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          id="$(docker run --detach --publish 127.0.0.1:18443:8080 \
+            --env CLIPQR_SIGNALING_ORIGIN=https://127.0.0.1:18443 "${LOCAL_IMAGE}")"
+          trap 'docker rm -f "$id" >/dev/null' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-connrefused \
+            --max-time 5 --retry-delay 1 http://127.0.0.1:18443/healthz | grep -Fx ok
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from urllib.request import urlopen
+
+          base = "http://127.0.0.1:18443"
+          with urlopen(base + "/version", timeout=5) as response:
+              version = json.load(response)
+          assert version["proto"] == 2 and version["build"] == os.environ["GITHUB_SHA"]
+          names = ("index.html", "app.js", "hash.js", "style.css", "check.html", "check.js")
+          assert set(version["files"]) == set(names)
+          for name in names:
+              local = (Path("mobile") / name).read_bytes()
+              assert version["files"][name] == hashlib.sha256(local).hexdigest(), name
+              if name == "index.html":
+                  continue  # The served index adds script integrity attributes.
+              route = "/check" if name == "check.html" else "/" + name
+              with urlopen(base + route, timeout=5) as response:
+                  assert response.read() == local, route
+          PY
+      - name: Log in to GHCR
+        if: env.GHCR_TOKEN != '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ env.GHCR_TOKEN }}
+      - name: Publish immutable image
+        id: push
+        if: env.GHCR_TOKEN != '' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        shell: bash
+        env:
+          IMAGE_REPO: ${{ steps.meta.outputs.image_repo }}
+          LOCAL_IMAGE: ${{ steps.meta.outputs.local_image }}
+        run: |
+          set -euo pipefail
+          docker tag "${LOCAL_IMAGE}" "${IMAGE_REPO}:${GITHUB_SHA}"
+          tags=("${IMAGE_REPO}:${GITHUB_SHA}")
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            docker tag "${LOCAL_IMAGE}" "${IMAGE_REPO}:latest"
+            tags+=("${IMAGE_REPO}:latest")
+          fi
+          for tag in "${tags[@]}"; do
+            docker push "${tag}"
+          done
+          digest="$(docker image inspect --format '{{json .RepoDigests}}' "${IMAGE_REPO}:${GITHUB_SHA}" | python -c 'import json, os, sys; repo = os.environ["IMAGE_REPO"]; refs = json.load(sys.stdin); matches = [r for r in refs if r.startswith(repo + "@sha256:")]; assert len(matches) == 1, matches; print(matches[0].split("@", 1)[1])')"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "Published ${IMAGE_REPO}@${digest}"
+      - name: Attest published image provenance
+        if: steps.push.outputs.digest != '' && env.GHCR_TOKEN != ''
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ steps.meta.outputs.image_repo }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

@@ -2,7 +2,7 @@ name: Native RTC
 
 on:
   push:
-    branches: [audit/perf-security, main]
+    branches: [audit/perf-security, audit/perf-security-final, main]
     paths:
       - "native/clipqr-rtc/**"
       - "clipqr_receive/bin/clipqr-rtc.exe"
