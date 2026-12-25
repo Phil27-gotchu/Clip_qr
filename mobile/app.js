@@ -100,6 +100,14 @@
           typeof m.device_id === "string" && validId.test(m.device_id) &&
           typeof m.room === "string" && validId.test(m.room) &&
           typeof m.secret === "string" && typeof m.nonce === "string" && validId.test(m.nonce)) {
+        if (!ready) return fail(Error("PC sent trust offer before the connection was ready."));
+        let rawSecret;
+        try {
+          rawSecret = Uint8Array.from(atob(m.secret), c => c.charCodeAt(0));
+        } catch {
+          return fail(Error("Invalid trusted device secret."));
+        }
+        if (rawSecret.length !== 32) return fail(Error("Invalid trusted device secret."));
         try {
           const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
           const spki = new Uint8Array(await crypto.subtle.exportKey("spki", kp.publicKey));

@@ -116,6 +116,10 @@ test("phone app keeps strict v2 signaling, relay binding and freshness checks", 
     "active file recovery gets ten minutes; otherwise recovery is capped at thirty seconds");
   assert.match(app, /if\(!confirmed&&!recoveryDeadline\)recoveryDeadline=Date\.now\(\)\+60000;/,
     "pre-confirmation relay retries must be bounded by a 60s deadline");
+  assert.match(app, /if \(!ready\) return fail\(Error\("PC sent trust offer before the connection was ready\."\)\);/,
+    "trust_offer must be gated on ready === true");
+  assert.match(app, /if \(rawSecret\.length !== 32\) return fail\(Error\("Invalid trusted device secret\."\)\);/,
+    "trust_offer secret must decode to exactly 32 bytes");
   assert.match(app, /screen\("screen-review"\);\$\("send"\)\.hidden=false;\$\("send"\)\.disabled=false;/,
     "a confirmed cancel returns to a visible, retryable review");
   assert.match(app, /let pc, channel, ws, relaySocket, relayCipher, pairSecret, room, batchId, path = ""/);
