@@ -6,11 +6,15 @@ on:
     paths:
       - "native/clipqr-rtc/**"
       - "clipqr_receive/bin/clipqr-rtc.exe"
+      - "requirements-windows.txt"
+      - "tests/test_receive_transport.py"
       - ".github/workflows/native-rtc.yml"
   pull_request:
     paths:
       - "native/clipqr-rtc/**"
       - "clipqr_receive/bin/clipqr-rtc.exe"
+      - "requirements-windows.txt"
+      - "tests/test_receive_transport.py"
       - ".github/workflows/native-rtc.yml"
 
 permissions:
