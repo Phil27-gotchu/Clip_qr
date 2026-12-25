@@ -183,6 +183,21 @@ class ReceiveControllerV2Tests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(receiver._publication_blocked)
         receiver._executor.shutdown(wait=True, cancel_futures=True)
 
+    async def test_schedule_tracks_and_discards_background_tasks(self):
+        events = []
+        receiver = self.make_receiver(events)
+        done = asyncio.Event()
+
+        async def bg():
+            await asyncio.sleep(0)
+            done.set()
+
+        receiver._schedule(bg)
+        await asyncio.wait_for(done.wait(), timeout=2)
+        await asyncio.sleep(0.05)
+        self.assertEqual(receiver._background_tasks, set())
+        receiver._executor.shutdown(wait=True, cancel_futures=True)
+
 
 if __name__ == "__main__":
     unittest.main()

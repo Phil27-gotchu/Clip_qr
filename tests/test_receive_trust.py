@@ -145,6 +145,28 @@ class TrustCryptoTests(unittest.TestCase):
         ClipQRWidget._receive_event(fake, 0, "trusted_save_failed", {"message": msg})
         self.assertEqual(fake._status_text, msg)
 
+    @unittest.skipUnless(sys.platform == "win32", "DPAPI is Windows-only")
+    def test_forget_trusted_phone_clears_corrupt_store_and_allows_save(self) -> None:
+        _, spki_b64 = _make_p256_keypair()
+        dev = TrustedDevice(
+            device_id=secrets.token_hex(16),
+            label="Phone",
+            room=secrets.token_hex(16),
+            secret=secrets.token_bytes(32),
+            pubkey_spki_b64=spki_b64,
+        )
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "trusted.json"
+            path.write_text("{corrupt", encoding="utf-8")
+            store = TrustStore(path)
+            store.clear()
+            self.assertFalse(path.exists())
+            store.save(dev)
+            loaded = store.get_primary()
+            self.assertIsNotNone(loaded)
+            assert loaded is not None
+            self.assertEqual(loaded.device_id, dev.device_id)
+
 
 class TransferApprovalTests(unittest.TestCase):
     def test_text_requires_accept_or_decline(self) -> None:
