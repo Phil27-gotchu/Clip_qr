@@ -1,0 +1,212 @@
+name: Windows
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Only the original Windows PR can bootstrap a release without a tag.
+    if: >-
+      github.event.action != 'closed' ||
+      (github.repository == 'Phil27-gotchu/Clip_qr' &&
+       github.event.pull_request.number == 5 &&
+       github.event.pull_request.merged == true &&
+       github.event.pull_request.base.ref == 'main' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Select build version
+        id: version
+        shell: pwsh
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          $version = '0.0.0'
+          $publish = 'false'
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            if ($env:TAG_NAME -cnotmatch '^v\d+\.\d+\.\d+$') {
+              throw "Release tags must match vX.Y.Z."
+            }
+            $version = $env:TAG_NAME.Substring(1)
+            $publish = 'true'
+          } elseif ('${{ github.event.action }}' -eq 'closed') {
+            $version = '1.0.0'
+            $publish = 'true'
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "publish=$publish" >> $env:GITHUB_OUTPUT
+      - run: python -m pip install -r requirements-windows.txt
+      - name: Test Python application and Receive
+        run: python -B -m unittest discover -s tests -v
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install mobile hash build dependency
+        run: npm ci --ignore-scripts --prefix mobile
+      - name: Rebuild and verify committed mobile hash bundle
+        shell: pwsh
+        run: |
+          node mobile/build-hash.cjs
+          git diff --exit-code -- mobile/hash.js
+      - run: node --experimental-vm-modules --test tests/test_gnome_online.mjs
+      - run: node --test tests/test_receive_mobile.mjs
+      - name: Test signaling server in isolated dependencies
+        run: |
+          python -m pip install uv
+          uv run --no-project --isolated --with-requirements signaling/requirements.txt python -B -m unittest discover -s signaling/tests -v
+      - name: Test TLS pairing and relay restart on loopback
+        run: uv run --no-project --isolated --with-requirements requirements-windows.txt --with-requirements signaling/requirements.txt python -B tools/receive_e2e_signaling_qa.py
+      - name: Lint Receive and signaling Python
+        shell: pwsh
+        run: |
+          $receiveTests = (Get-ChildItem tests/test_receive*.py).FullName
+          uvx ruff check clipqr_receive signaling @receiveTests tools/receive_package_hook.py
+
+  package:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.12"
+          cache-dependency-path: native/clipqr-rtc/go.sum
+      - name: Build native WebRTC sidecar from source
+        shell: pwsh
+        working-directory: native/clipqr-rtc
+        env:
+          CGO_ENABLED: "0"
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          go mod verify
+          go build -trimpath -ldflags="-s -w" -o ../../clipqr_receive/bin/clipqr-rtc.exe .
+          go version -m ../../clipqr_receive/bin/clipqr-rtc.exe
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Install Python packaging dependencies
+        run: python -m pip install -r requirements-windows.txt
+      - name: Install Inno Setup
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+          }
+      - name: Build installer and portable package
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+          CLIPQR_RECEIVE_PACKAGE_SMOKE: "1"
+        run: ./packaging/windows/build.ps1 -Target all -Version $env:VERSION
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClipQR-windows-x64-${{ github.run_id }}
+          path: |
+            dist/ClipQR-Setup-*-x64.exe
+            dist/ClipQR-Portable-*-x64.zip
+            dist/ClipQR-Standalone-*-x64.exe
+          if-no-files-found: error
+
+  gnome-extension:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build GNOME Shell extension zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+
+          out = Path("dist/clipqr@phil27-gotchu.shell-extension.zip")
+          out.parent.mkdir(parents=True, exist_ok=True)
+          entries = [
+              Path("metadata.json"),
+              Path("extension.js"),
+              Path("resources/qr-code-symbolic.svg"),
+              Path("vendor/qrcode.js"),
+          ]
+          with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for path in sorted(entries):
+                  if not path.is_file():
+                      raise SystemExit(f"Missing extension file: {path}")
+                  info = zipfile.ZipInfo(path.as_posix(), date_time=(1980, 1, 1, 0, 0, 0))
+                  info.compress_type = zipfile.ZIP_DEFLATED
+                  info.external_attr = 0o644 << 16
+                  zf.writestr(info, path.read_bytes())
+          with zipfile.ZipFile(out, "r") as zf:
+              print("Packed:", zf.namelist())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClipQR-gnome-${{ github.run_id }}
+          path: dist/clipqr@phil27-gotchu.shell-extension.zip
+          if-no-files-found: error
+
+  release:
+    if: needs.test.outputs.publish == 'true'
+    needs: [test, package, gnome-extension]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ClipQR-windows-x64-${{ github.run_id }}
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: ClipQR-gnome-${{ github.run_id }}
+          path: dist
+      - name: Generate SHA256SUMS and publish release assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          $version = $env:VERSION
+          $files = @(
+            "dist/ClipQR-Setup-$version-x64.exe",
+            "dist/ClipQR-Portable-$version-x64.zip",
+            "dist/ClipQR-Standalone-$version-x64.exe",
+            "dist/clipqr@phil27-gotchu.shell-extension.zip"
+          )
+          foreach ($file in $files) {
+            if (!(Test-Path $file -PathType Leaf)) { throw "Missing release artifact: $file" }
+          }
+          $sums = foreach ($file in $files) {
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            $name = Split-Path -Leaf $file
+            "$hash  $name"
+          }
+          $sumsPath = "dist/SHA256SUMS"
+          $sumsText = ($sums -join "`n") + "`n"
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) $sumsPath), $sumsText, [System.Text.UTF8Encoding]::new($false))
+          $files += $sumsPath
+          $repo = $env:GITHUB_REPOSITORY
+          $tag = "v$version"
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            $refs = gh api "repos/$repo/git/matching-refs/tags/$tag" --jq '.[].ref'
+            if ($LASTEXITCODE) { throw "Could not check existing tags." }
+            if ($refs -contains "refs/tags/$tag") { throw "$tag already exists; refusing to reuse it." }
+          }
+          gh release create $tag @files --repo $repo --target $env:GITHUB_SHA --title "ClipQR $tag" --generate-notes

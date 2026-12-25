@@ -237,6 +237,16 @@ class CliDispatchTests(unittest.TestCase):
 
 
 class ProviderLimitTests(unittest.TestCase):
+    def test_catbox_accepts_share_url_with_or_without_extension(self):
+        upload = Mock()
+        upload.post.return_value = b"https://files.catbox.moe/abc123\n"
+        self.assertEqual(clipqr.upload_catbox(upload), "https://files.catbox.moe/abc123")
+        upload.post.return_value = b"https://files.catbox.moe/abc123.txt\n"
+        self.assertEqual(clipqr.upload_catbox(upload), "https://files.catbox.moe/abc123.txt")
+        upload.post.return_value = b"https://files.catbox.moe/abc123/extra"
+        with self.assertRaises(clipqr.OnlineProviderError):
+            clipqr.upload_catbox(upload)
+
     def test_chain_order_and_exact_size_boundaries(self):
         expected = [
             ("Frisk", 2_000_000_000),
