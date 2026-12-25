@@ -267,6 +267,74 @@ class ReceiveStorageTests(unittest.TestCase):
         good = b"{\\rtf1\\ansi {\\field{\\*\\fldinst PAGE}} hello}"
         _check_rtf(io.BytesIO(good), len(good))
 
+    def test_pdf_objstm_streaming_inspection_policy(self):
+        import io
+        import zlib
+        from pathlib import Path
+        from clipqr_receive.validation import _check_pdf, validate_content
+
+        def make_objstm(raw: bytes, filt: bytes = b"/FlateDecode", compress: bool = True) -> bytes:
+            body = zlib.compress(raw) if compress else raw
+            return (
+                b"%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /N 1 /First 5 /Filter "
+                + filt
+                + b" /Length "
+                + str(len(body)).encode()
+                + b" >>\nstream\n"
+                + body
+                + b"\nendstream\nendobj\n%%EOF"
+            )
+
+        # Clean /ObjStm accepted
+        _check_pdf(io.BytesIO(make_objstm(b"2 0 << /Type /Font >>")))
+
+        # Active JS hex-escaped inside /ObjStm rejected
+        with self.assertRaises(ValueError):
+            _check_pdf(io.BytesIO(make_objstm(b"2 0 << /#4aS (alert) >>")))
+
+        # Oversize (> 4 MiB inflated) rejected while inflating
+        with self.assertRaisesRegex(ValueError, "oversized"):
+            _check_pdf(io.BytesIO(make_objstm(b"A" * (4 * 1024 * 1024 + 1024))))
+
+        # High ratio on > 1 MiB stream rejected
+        with self.assertRaisesRegex(ValueError, "suspiciously compressed"):
+            _check_pdf(io.BytesIO(make_objstm(b"A" * (2 * 1024 * 1024))))
+
+        # High ratio on < 1 MiB stream accepted
+        _check_pdf(io.BytesIO(make_objstm(b"A" * (512 * 1024))))
+
+        # Too many /ObjStm streams (> 1024) rejected
+        small_stm = (
+            b"1 0 obj << /Type /ObjStm /Filter /FlateDecode >> stream\n"
+            + zlib.compress(b"ok")
+            + b"\nendstream endobj\n"
+        )
+        with self.assertRaisesRegex(ValueError, "too many"):
+            _check_pdf(io.BytesIO(b"%PDF-1.5\n" + small_stm * 1025 + b"%%EOF"))
+
+        # Malformed deflate rejected
+        with self.assertRaisesRegex(ValueError, "corrupted"):
+            _check_pdf(io.BytesIO(make_objstm(b"not-valid-zlib", compress=False)))
+
+        # Unsupported filter accepted with warning
+        with self.assertLogs("clipqr_receive.validation", level="WARNING") as logs:
+            _check_pdf(io.BytesIO(make_objstm(b"abc", filt=b"/ASCII85Decode", compress=False)))
+        self.assertTrue(any("unsupported filter" in m for m in logs.output))
+
+        # Encrypted PDF accepted with warning
+        with self.assertLogs("clipqr_receive.validation", level="WARNING") as logs:
+            _check_pdf(io.BytesIO(b"%PDF-1.5\n1 0 obj << /Encrypt 2 0 R >> endobj\n%%EOF"))
+        self.assertTrue(any("encrypted" in m for m in logs.output))
+
+        # Real workspace PDFs pass
+        for name in (
+            "Gent_1958_Indentation_Hardness_and_Youngs_Modulus.pdf",
+            "Gent_1958_Indentation_Hardness_and_Youngs_Modulus_enhanced.pdf",
+        ):
+            p = Path(name)
+            if p.is_file():
+                validate_content(p, name)
+
 
 if __name__ == "__main__":
     unittest.main()

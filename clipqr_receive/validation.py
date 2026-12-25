@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import stat
 import zipfile
+import zlib
 from pathlib import Path
 from typing import BinaryIO
 
 from .debug import trace
+
+_LOG = logging.getLogger(__name__)
 
 _EXTENSIONS = frozenset(
     {
@@ -188,21 +192,140 @@ _PDF_ACTIVE_RE = re.compile(
     rb"/javascript|/js|/launch|/embeddedfile|/richmedia|/xfa|/openaction|/aa",
     re.IGNORECASE,
 )
+_PDF_OBJSTM_RE = re.compile(
+    rb"<<[^>]*?/Type\s*/ObjStm\b[^>]*?>>\s*stream\r?\n",
+    re.DOTALL | re.IGNORECASE,
+)
+_PDF_FILTER_RE = re.compile(rb"/Filter\s*(?:\[([^\]]*)\]|(/[^\s<>\[\]/]+))", re.IGNORECASE)
+_PDF_OBJSTM_MAX_STREAMS = 1024
+_PDF_OBJSTM_MAX_STREAM_BYTES = 4 * 1024 * 1024
+_PDF_OBJSTM_MAX_TOTAL_BYTES = 16 * 1024 * 1024
+_PDF_OBJSTM_RATIO_MIN_BYTES = 1 * 1024 * 1024
+_PDF_OBJSTM_MAX_RATIO = 50
+
+
+def _inspect_pdf_objstm(data: bytes) -> None:
+    if b"/Encrypt" in data:
+        _LOG.warning("PDF is encrypted; compressed object streams were not inspected.")
+        trace("validate", "pdf_uninspected", reason="encrypted")
+    stream_count = 0
+    total_inflated = 0
+    for match in _PDF_OBJSTM_RE.finditer(data):
+        stream_count += 1
+        if stream_count > _PDF_OBJSTM_MAX_STREAMS:
+            trace("validate", "rejected", reason="pdf_objstm_count", ext="pdf")
+            raise ValueError(
+                "This PDF contains too many compressed object streams and was rejected."
+            )
+        header = match.group(0)
+        filter_match = _PDF_FILTER_RE.search(header)
+        if filter_match is not None:
+            raw_filter = (filter_match.group(1) or filter_match.group(2) or b"").strip()
+            if raw_filter not in {b"/FlateDecode", b"/Fl"}:
+                _LOG.warning(
+                    "PDF /ObjStm uses an unsupported filter and was not inspected."
+                )
+                trace("validate", "pdf_uninspected", reason="unsupported_filter")
+                continue
+        else:
+            continue
+        start = match.end()
+        end = data.find(b"endstream", start)
+        if end == -1:
+            trace("validate", "rejected", reason="pdf_objstm_malformed", ext="pdf")
+            raise ValueError(
+                "This PDF contains a corrupted compressed object stream and was rejected."
+            )
+        compressed = data[start:end].rstrip(b"\r\n")
+        comp_len = len(compressed)
+        decompressor = zlib.decompressobj()
+        stream_inflated = 0
+        carry = b""
+        remaining_stream = _PDF_OBJSTM_MAX_STREAM_BYTES
+        remaining_total = _PDF_OBJSTM_MAX_TOTAL_BYTES - total_inflated
+        pos = 0
+        try:
+            while pos < comp_len or decompressor.unconsumed_tail:
+                allowed = min(remaining_stream, remaining_total)
+                if allowed <= 0:
+                    trace("validate", "rejected", reason="pdf_objstm_oversize", ext="pdf")
+                    raise ValueError(
+                        "This PDF contains an oversized compressed object stream and was rejected."
+                    )
+                if decompressor.unconsumed_tail:
+                    chunk = decompressor.unconsumed_tail
+                else:
+                    chunk = compressed[pos : pos + 64 * 1024]
+                    pos += len(chunk)
+                out = decompressor.decompress(chunk, max_length=allowed + 1)
+                if len(out) > allowed:
+                    trace("validate", "rejected", reason="pdf_objstm_oversize", ext="pdf")
+                    raise ValueError(
+                        "This PDF contains an oversized compressed object stream and was rejected."
+                    )
+                stream_inflated += len(out)
+                total_inflated += len(out)
+                remaining_stream -= len(out)
+                remaining_total -= len(out)
+                if (
+                    stream_inflated > _PDF_OBJSTM_RATIO_MIN_BYTES
+                    and comp_len > 0
+                    and stream_inflated / comp_len > _PDF_OBJSTM_MAX_RATIO
+                ):
+                    trace("validate", "rejected", reason="pdf_objstm_ratio", ext="pdf")
+                    raise ValueError(
+                        "This PDF contains a suspiciously compressed object stream and was rejected."
+                    )
+                combined = carry + out
+                if _PDF_ACTIVE_RE.search(_decode_pdf_hex_names(combined)):
+                    trace("validate", "rejected", reason="pdf_active_content", ext="pdf")
+                    raise ValueError("Active PDF content is not accepted.")
+                carry = combined[-64:]
+            tail = decompressor.flush()
+            if tail:
+                allowed = min(remaining_stream, remaining_total)
+                if len(tail) > allowed:
+                    trace("validate", "rejected", reason="pdf_objstm_oversize", ext="pdf")
+                    raise ValueError(
+                        "This PDF contains an oversized compressed object stream and was rejected."
+                    )
+                stream_inflated += len(tail)
+                total_inflated += len(tail)
+                if _PDF_ACTIVE_RE.search(_decode_pdf_hex_names(carry + tail)):
+                    trace("validate", "rejected", reason="pdf_active_content", ext="pdf")
+                    raise ValueError("Active PDF content is not accepted.")
+        except zlib.error as exc:
+            trace("validate", "rejected", reason="pdf_objstm_malformed", ext="pdf")
+            raise ValueError(
+                "This PDF contains a corrupted compressed object stream and was rejected."
+            ) from exc
 
 
 def _check_pdf(source: BinaryIO) -> None:
     carry = b""
     source.seek(0)
+    has_objstm = False
+    has_encrypt = False
     while True:
         block = source.read(64 * 1024)
         if not block:
-            return
+            break
         raw = carry + block
+        if b"/ObjStm" in raw:
+            has_objstm = True
+        if b"/Encrypt" in raw:
+            has_encrypt = True
         sample = _decode_pdf_hex_names(raw)
         if _PDF_ACTIVE_RE.search(sample):
             trace("validate", "rejected", reason="pdf_active_content", ext="pdf")
             raise ValueError("Active PDF content is not accepted.")
         carry = raw[-64:]
+    if has_encrypt and not has_objstm:
+        _LOG.warning("PDF is encrypted; compressed object streams were not inspected.")
+        trace("validate", "pdf_uninspected", reason="encrypted")
+    elif has_objstm:
+        source.seek(0)
+        _inspect_pdf_objstm(source.read())
 
 
 _RTF_DANGEROUS_FLDINST_RE = re.compile(
