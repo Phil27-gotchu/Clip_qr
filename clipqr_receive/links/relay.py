@@ -94,6 +94,7 @@ class RelayLink:
         self._queue: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=64)
         self._reader_task: asyncio.Task[None] | None = None
         self._writer_task: asyncio.Task[None] | None = None
+        self._bg_tasks: set[asyncio.Task[None]] = set()
         self.frames_sent = 0
         self.frames_received = 0
         self.bytes_sent = 0
@@ -246,7 +247,7 @@ class RelayLink:
         frame = self._cipher.seal(payload)
         if len(frame) > MAX_FRAME_BYTES:
             raise ValueError("relay frame exceeds limit")
-        if not self._budget.charge(len(frame)):
+        if self._budget.used + len(frame) > self._budget.limit:
             self._fail_with_cap()
             raise LinkError("relay session cap reached")
         try:
@@ -254,6 +255,9 @@ class RelayLink:
         except asyncio.QueueFull as exc:
             self._fail("failed")
             raise LinkError("relay send queue is full") from exc
+        if not self._budget.charge(len(frame)):
+            self._fail_with_cap()
+            raise LinkError("relay session cap reached")
 
     def _fail_with_cap(self) -> None:
         self._closed = True
@@ -274,7 +278,9 @@ class RelayLink:
                 task.cancel()
         if self._ws is not None:
             try:
-                asyncio.get_running_loop().create_task(self._close_ws(self._ws))
+                task = asyncio.get_running_loop().create_task(self._close_ws(self._ws))
+                self._bg_tasks.add(task)
+                task.add_done_callback(self._bg_tasks.discard)
             except RuntimeError:
                 pass
 

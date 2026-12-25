@@ -128,6 +128,34 @@ class RelayBindTests(unittest.IsolatedAsyncioTestCase):
             link.send("hello")
         await link.close()
 
+    async def test_queue_full_does_not_charge_budget(self):
+        socket = FakeSocket(lambda _bind: {
+            "op": "relay_ready",
+            "proto": 2,
+            "cap": 1_000_000,
+            "challenge": "f" * 64,
+        })
+        budget = RelayBudget(1_000_000)
+        link = await RelayLink.bind(
+            "https://receive.invalid",
+            ROOM,
+            "pc",
+            lambda _message: None,
+            lambda _state: None,
+            budget,
+            secret=SECRET,
+            offer_box="offer-box",
+            answer_box="answer-box",
+            connect=lambda *_args, **_kwargs: socket,
+        )
+        while not link._queue.full():
+            link._queue.put_nowait(b"x")
+        before = budget.used
+        with self.assertRaises(LinkError):
+            link.send("hello")
+        self.assertEqual(budget.used, before)
+        await link.close()
+
 
 if __name__ == "__main__":
     unittest.main()
