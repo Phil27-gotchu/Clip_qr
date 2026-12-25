@@ -669,7 +669,10 @@ class ClipQRWidget(ReceiveViews, tk.Tk):
                 data.get("message")
                 or "Could not remember phone. Delete %LOCALAPPDATA%\\ClipQR\\trusted_devices.json and pair again."
             )
+            self._receive_notice = msg
             self._set_status(msg)
+            if self._receive_view == "connected":
+                self._display_receive_view()
             return
         elif kind == "connected":
             self._cancel_receive_timer()

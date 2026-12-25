@@ -142,8 +142,10 @@ class TrustCryptoTests(unittest.TestCase):
         )()
         fake._set_status = lambda text: ClipQRWidget._set_status(fake, text)
         msg = "Could not remember phone: trusted_devices.json is corrupted."
+        fake._display_receive_view = lambda: None
         ClipQRWidget._receive_event(fake, 0, "trusted_save_failed", {"message": msg})
         self.assertEqual(fake._status_text, msg)
+        self.assertEqual(fake._receive_notice, msg)
 
     @unittest.skipUnless(sys.platform == "win32", "DPAPI is Windows-only")
     def test_forget_trusted_phone_clears_corrupt_store_and_allows_save(self) -> None:

@@ -425,8 +425,8 @@ class Receiver:
                                 {
                                     "message": (
                                         "Could not remember phone: trusted_devices.json is "
-                                        "corrupted. Click 'Forget trusted phone' or delete "
-                                        "%LOCALAPPDATA%\\ClipQR\\trusted_devices.json and pair again."
+                                        "corrupted. Delete %LOCALAPPDATA%\\ClipQR\\"
+                                        "trusted_devices.json and pair again."
                                     )
                                 },
                             )
