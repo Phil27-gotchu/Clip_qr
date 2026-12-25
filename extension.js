@@ -750,28 +750,48 @@ function parseClipboardFileUris(mime, text) {
 function readClipboardContent(mime) {
   return new Promise(resolve => {
     let settled = false;
-    const finish = bytes => {
+    let timeoutId = 0;
+    const finish = text => {
       if (settled)
         return;
       settled = true;
-      resolve(bytes ?? null);
+      if (timeoutId) {
+        GLib.Source.remove(timeoutId);
+        timeoutId = 0;
+      }
+      resolve(text ?? '');
     };
 
     try {
       St.Clipboard.get_default().get_content(
         St.ClipboardType.CLIPBOARD,
         mime,
-        (_clipboard, bytes) => finish(bytes),
+        (_clipboard, bytes) => {
+          // The GBytes argument is only valid for the duration of this
+          // callback. Copy it to a JS string before resolving the promise.
+          let text = '';
+          if (bytes) {
+            try {
+              text = clipboardBytesToText(bytes);
+            } catch (error) {
+              console.debug('ClipQR: clipboard read failed:', error);
+            }
+          }
+          finish(text);
+        },
       );
     } catch (_error) {
-      finish(null);
+      finish('');
       return;
     }
 
-    GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
-      finish(null);
-      return GLib.SOURCE_REMOVE;
-    });
+    if (!settled) {
+      timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
+        timeoutId = 0;
+        finish('');
+        return GLib.SOURCE_REMOVE;
+      });
+    }
   });
 }
 
@@ -788,8 +808,8 @@ async function readCopiedFileUris() {
     .filter(mime => offered.includes(mime));
 
   for (const mime of wanted) {
-    const bytes = await readClipboardContent(mime);
-    const uris = parseClipboardFileUris(mime, clipboardBytesToText(bytes));
+    const text = await readClipboardContent(mime);
+    const uris = parseClipboardFileUris(mime, text);
     if (uris.length)
       return uris;
   }
@@ -1466,6 +1486,14 @@ const Indicator = GObject.registerClass(
     }
 
     _showNativeQr(text, ShellQrCode) {
+      // The vendor encoder uses ECC M; keep the same limit here so an
+      // oversized clipboard does not make GNOME Shell log the text and show
+      // an empty QR box when native generation fails asynchronously.
+      if (new TextEncoder().encode(text).length > 2331) {
+        this._tooBigItem.visible = true;
+        return;
+      }
+
       try {
         this._nativeQr = new ShellQrCode({
           width: QR_SIZE,
@@ -1501,14 +1529,18 @@ const Indicator = GObject.registerClass(
         return;
       }
 
-      const [file] = Gio.File.new_tmp('clipqrXXXXXX');
+      // new_tmp creates a private 0600 file and opens it for writing.
+      // Close that stream, then overwrite in place without
+      // REPLACE_DESTINATION, which would recreate the file as 0644.
+      const [file, stream] = Gio.File.new_tmp('clipqrXXXXXX');
+      stream.close(null);
       this._tempFile = file;
 
       file.replace_contents(
         new TextEncoder().encode(qrCode.svg()),
         null,
         false,
-        Gio.FileCreateFlags.REPLACE_DESTINATION,
+        Gio.FileCreateFlags.NONE,
         null,
       );
 
