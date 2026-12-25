@@ -1,0 +1,8 @@
+# Windows x64 tray application and onedir packaging.
+Pillow>=10.4,<13
+pystray>=0.19.5,<1
+pyinstaller>=6.11,<7
+aiortc==1.18.0
+aioice==0.15.1
+cryptography>=44,<47
+websockets>=15,<16

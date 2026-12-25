@@ -1,0 +1,14 @@
+.git
+.wt-*
+build
+dist
+.venv
+venv
+__pycache__
+*.pyc
+mobile/node_modules
+tests
+tools
+packaging
+docs
+resources
