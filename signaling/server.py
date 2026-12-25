@@ -94,11 +94,13 @@ class RelayRoom:
     def __init__(
         self,
         *,
+        owner_ip: str = "unknown",
         used_bytes: int = 0,
         last_activity: float | None = None,
         absolute_deadline: float | None = None,
     ) -> None:
         now = time.monotonic()
+        self.owner_ip = owner_ip
         self.peers: dict[str, RelayPeer] = {}
         self.last_activity = now if last_activity is None else last_activity
         self.absolute_deadline = (
@@ -376,16 +378,25 @@ def create_app(
                     and len(relay_ip_rooms.get(peer_ip, ())) >= RELAY_MAX_ROOMS_PER_IP
                 ):
                     raise ValueError
-                saved = relay_usage.pop(room_id, None)
+                saved = relay_usage.get(room_id)
                 if saved is not None:
                     used_bytes, last_activity, absolute_deadline = saved
+                    if min(absolute_deadline, last_activity + RELAY_IDLE_TTL) - time.monotonic() <= 0:
+                        relay_usage.pop(room_id, None)
+                        saved = None
+                    elif used_bytes >= relay_cap:
+                        close_code = 4001
+                        return ws
+                if saved is not None:
+                    used_bytes, last_activity, absolute_deadline = relay_usage.pop(room_id)
                     room = RelayRoom(
+                        owner_ip=peer_ip,
                         used_bytes=used_bytes,
                         last_activity=last_activity,
                         absolute_deadline=absolute_deadline,
                     )
                 else:
-                    room = RelayRoom()
+                    room = RelayRoom(owner_ip=peer_ip)
                 relay_rooms[room_id] = room
                 relay_ip_rooms[peer_ip].add(room_id)
             if side in room.peers or room.remaining_time() <= 0:
@@ -445,11 +456,11 @@ def create_app(
                 room.ready = False
                 relay_rooms.pop(room_id, None)
                 if room_id is not None:
-                    ip_set = relay_ip_rooms.get(peer_ip)
+                    ip_set = relay_ip_rooms.get(room.owner_ip)
                     if ip_set is not None:
                         ip_set.discard(room_id)
                         if not ip_set:
-                            relay_ip_rooms.pop(peer_ip, None)
+                            relay_ip_rooms.pop(room.owner_ip, None)
                     if room.used_bytes > 0 and room.remaining_time() > 0:
                         relay_usage[room_id] = (
                             room.used_bytes,

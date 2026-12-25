@@ -461,6 +461,68 @@ class SignalingTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.05)
         self.assertNotIn(ROOM, self.test_server.app["relay_rooms"])
 
+    async def test_relay_per_ip_uses_rightmost_xff_and_blocks_forged_prefix(self):
+        proxy_server = TestServer(
+            server.create_app(ORIGIN, self.tmp.name, trust_proxy_ip=True)
+        )
+        await proxy_server.start_server()
+        try:
+            async def bind_xff(room, side, xff):
+                ws = await self.session.ws_connect(
+                    proxy_server.make_url("/relay"),
+                    headers={"Host": "clip.example", "X-Forwarded-For": xff},
+                    origin=ORIGIN,
+                )
+                await ws.send_json({
+                    "op": "relay_bind", "proto": 2, "room": room,
+                    "side": side, "challenge": "a" * 64,
+                })
+                return ws
+
+            with patch.object(server, "RELAY_MAX_ROOMS_PER_IP", 2):
+                a1 = await bind_xff("a" * 32, "pc", "203.0.113.1, 198.51.100.7")
+                a2 = await bind_xff("b" * 32, "pc", "203.0.113.2, 198.51.100.7")
+                # Forged leftmost IP with same rightmost ACA ingress IP must be rejected.
+                a3 = await bind_xff("c" * 32, "pc", "203.0.113.3, 198.51.100.7")
+                closed = await a3.receive(timeout=1)
+                self.assertEqual((closed.type, closed.data), (WSMsgType.CLOSE, 1008))
+                # A different rightmost IP gets its own separate quota.
+                b1 = await bind_xff("d" * 32, "pc", "198.51.100.8")
+                b2 = await bind_xff("e" * 32, "pc", "198.51.100.8")
+                for sock in (a1, a2, b1, b2):
+                    self.assertFalse(sock.closed)
+                    await sock.close()
+        finally:
+            await proxy_server.close()
+
+    async def test_relay_usage_preserves_exhausted_cap_without_active_slot(self):
+        with patch.dict(os.environ, {"CLIPQR_RELAY_CAP_BYTES": "100"}):
+            limited = TestServer(server.create_app(ORIGIN, self.tmp.name))
+        await limited.start_server()
+        original, self.test_server = self.test_server, limited
+        try:
+            pc = await self.bind_relay("pc", "a" * 64)
+            phone = await self.bind_relay("phone", "b" * 64)
+            await pc.receive_json(timeout=1)
+            await phone.receive_json(timeout=1)
+            await pc.send_bytes(b"x" * 60)
+            await phone.receive_bytes(timeout=1)
+            await phone.send_bytes(b"y" * 50)
+            closed = await phone.receive(timeout=1)
+            self.assertEqual((closed.type, closed.data), (WSMsgType.CLOSE, 4001))
+            await pc.receive(timeout=1)
+            await asyncio.sleep(0.05)
+            # Exhausted room must not occupy an active slot, and reconnecting stays 4001.
+            self.assertNotIn(ROOM, limited.app["relay_rooms"])
+            self.assertIn(ROOM, limited.app["relay_usage"])
+            retry = await self.bind_relay("pc", "c" * 64)
+            retry_closed = await retry.receive(timeout=1)
+            self.assertEqual((retry_closed.type, retry_closed.data), (WSMsgType.CLOSE, 4001))
+            self.assertNotIn(ROOM, limited.app["relay_rooms"])
+        finally:
+            self.test_server = original
+            await limited.close()
+
 
 if __name__ == "__main__":
     unittest.main()
