@@ -37,6 +37,9 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import QRCode from './vendor/qrcode.js';
 
 const QR_SIZE = 256;
+// GNOME Shell 51's QrCode widget uses GnomeQR.EccLevel.LOW. 2953 bytes is
+// the version 40 byte-mode capacity at ECC L.
+const NATIVE_QR_MAX_BYTES = 2953;
 const MAX_SHARE_BYTES = 200 * 1024 * 1024;
 const MAX_ONLINE_BYTES = 2_000_000_000;
 const MAX_UPLOAD_RESPONSE = 64 * 1024;
@@ -1486,10 +1489,10 @@ const Indicator = GObject.registerClass(
     }
 
     _showNativeQr(text, ShellQrCode) {
-      // The vendor encoder uses ECC M; keep the same limit here so an
-      // oversized clipboard does not make GNOME Shell log the text and show
-      // an empty QR box when native generation fails asynchronously.
-      if (new TextEncoder().encode(text).length > 2331) {
+      // Keep input within the native ECC L capacity so oversized clipboard
+      // text does not make GNOME Shell log it and show an empty QR box when
+      // asynchronous generation fails.
+      if (new TextEncoder().encode(text).length > NATIVE_QR_MAX_BYTES) {
         this._tooBigItem.visible = true;
         return;
       }
