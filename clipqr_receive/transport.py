@@ -261,6 +261,18 @@ class DirectPeer:
             too_large_unordered = unordered_size > (
                 _MAX_BINARY_BYTES if unordered_has_binary else _MAX_TEXT_BYTES
             )
+            if projected_total > _MAX_INBOUND_REASSEMBLY_BYTES:
+                # Reconcile all live streams once before failing so out-of-band
+                # stream resets or FORWARD-TSN pruning cannot cause false rejections.
+                stream_bytes.clear()
+                stream_counts.clear()
+                pending_total = 0
+                for sid, live in sctp._inbound_streams.items():
+                    sb = sum(len(item.user_data) for item in live.reassembly)
+                    stream_bytes[sid] = sb
+                    stream_counts[sid] = len(live.reassembly)
+                    pending_total += sb
+                projected_total = pending_total + payload_size
             if projected_total > _MAX_INBOUND_REASSEMBLY_BYTES or too_large_ordered or too_large_unordered:
                 self._fail_transport()
                 return
