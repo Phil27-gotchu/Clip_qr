@@ -184,20 +184,22 @@ def _decode_pdf_hex_names(sample: bytes) -> bytes:
     return _PDF_HEX_ESCAPE_RE.sub(lambda m: bytes((int(m.group(1), 16),)), sample)
 
 
+_PDF_ACTIVE_RE = re.compile(
+    rb"/javascript|/js|/launch|/embeddedfile|/richmedia|/xfa|/openaction|/aa",
+    re.IGNORECASE,
+)
+
+
 def _check_pdf(source: BinaryIO) -> None:
     carry = b""
-    active = (
-        b"/javascript", b"/js", b"/launch", b"/embeddedfile", b"/richmedia",
-        b"/xfa", b"/openaction", b"/aa",
-    )
     source.seek(0)
     while True:
         block = source.read(64 * 1024)
         if not block:
             return
         raw = carry + block
-        sample = _decode_pdf_hex_names(raw).lower()
-        if any(marker in sample for marker in active):
+        sample = _decode_pdf_hex_names(raw)
+        if _PDF_ACTIVE_RE.search(sample):
             trace("validate", "rejected", reason="pdf_active_content", ext="pdf")
             raise ValueError("Active PDF content is not accepted.")
         carry = raw[-64:]
@@ -258,7 +260,13 @@ def validate_content(path: Path, name: str, handle: BinaryIO | None = None) -> N
         _check_rtf(handle, info.st_size)
         return
     if extension == "pdf":
+        head = _read_at(handle, 0, 64)
+        tail = _read_at(handle, max(0, info.st_size - 128), min(128, info.st_size))
+        if not (head.startswith(b"%PDF-") and b"%%EOF" in tail):
+            trace("validate", "rejected", reason="bad_signature", ext="pdf", size=info.st_size)
+            raise ValueError("File content does not match its filename.")
         _check_pdf(handle)
+        return
     head = _read_at(handle, 0, 64)
     tail = _read_at(handle, max(0, info.st_size - 128), min(128, info.st_size))
     valid = False
