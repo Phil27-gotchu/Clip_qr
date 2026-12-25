@@ -372,12 +372,14 @@ def create_app(
             room = relay_rooms.get(room_id)
             if room is None:
                 if len(relay_rooms) >= max_relay_rooms:
-                    raise ValueError
+                    close_code = 1013
+                    return ws
                 if (
                     room_id not in relay_ip_rooms.get(peer_ip, ())
                     and len(relay_ip_rooms.get(peer_ip, ())) >= RELAY_MAX_ROOMS_PER_IP
                 ):
-                    raise ValueError
+                    close_code = 1013
+                    return ws
                 saved = relay_usage.get(room_id)
                 if saved is not None:
                     used_bytes, last_activity, absolute_deadline = saved

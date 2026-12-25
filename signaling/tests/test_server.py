@@ -437,7 +437,7 @@ class SignalingTests(unittest.IsolatedAsyncioTestCase):
             r2 = await self.bind_relay("pc", "b" * 64, room=room2)
             r3 = await self.bind_relay("pc", "c" * 64, room=room3)
             closed = await r3.receive(timeout=1)
-            self.assertEqual((closed.type, closed.data), (WSMsgType.CLOSE, 1008))
+            self.assertEqual((closed.type, closed.data), (WSMsgType.CLOSE, 1013))
             await r1.close()
             await r2.close()
 
@@ -485,7 +485,7 @@ class SignalingTests(unittest.IsolatedAsyncioTestCase):
                 # Forged leftmost IP with same rightmost ACA ingress IP must be rejected.
                 a3 = await bind_xff("c" * 32, "pc", "203.0.113.3, 198.51.100.7")
                 closed = await a3.receive(timeout=1)
-                self.assertEqual((closed.type, closed.data), (WSMsgType.CLOSE, 1008))
+                self.assertEqual((closed.type, closed.data), (WSMsgType.CLOSE, 1013))
                 # A different rightmost IP gets its own separate quota.
                 b1 = await bind_xff("d" * 32, "pc", "198.51.100.8")
                 b2 = await bind_xff("e" * 32, "pc", "198.51.100.8")

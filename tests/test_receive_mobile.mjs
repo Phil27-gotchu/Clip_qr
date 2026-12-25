@@ -122,6 +122,8 @@ test("phone app keeps strict v2 signaling, relay binding and freshness checks", 
     "trust_offer secret must decode to exactly 32 bytes");
   assert.match(app, /finally\{db\.close\(\);\}/,
     "IndexedDB handles must be closed after transactions");
+  assert.match(app, /if\(e\.code===1013\)\{show\("Relay busy, retrying…"\);\}/,
+    "phone client must surface 1013 retry status without aborting");
   assert.match(app, /window\.addEventListener\("pagehide"/,
     "pagehide must notify bye and close active sockets");
   assert.match(app, /screen\("screen-review"\);\$\("send"\)\.hidden=false;\$\("send"\)\.disabled=false;/,
