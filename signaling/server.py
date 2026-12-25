@@ -36,8 +36,10 @@ RELAY_CAP_DEFAULT = 1 << 30
 RELAY_CAP_MAX = 1 << 30
 RELAY_ROOMS_DEFAULT = 64
 RELAY_ROOMS_MAX = 1024
+RELAY_MAX_ROOMS_PER_IP = 8
 RELAY_IDLE_TTL = 900.0
 RELAY_ABSOLUTE_TTL = 7200.0
+RELAY_SWEEP_INTERVAL = 60.0
 RATE_WINDOW = 60.0
 RATE_LIMIT = 30
 _RELAY_SIDES = ("pc", "phone")
@@ -89,12 +91,20 @@ class RelayPeer:
 
 
 class RelayRoom:
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        used_bytes: int = 0,
+        last_activity: float | None = None,
+        absolute_deadline: float | None = None,
+    ) -> None:
         now = time.monotonic()
         self.peers: dict[str, RelayPeer] = {}
-        self.last_activity = now
-        self.absolute_deadline = now + RELAY_ABSOLUTE_TTL
-        self.used_bytes = 0
+        self.last_activity = now if last_activity is None else last_activity
+        self.absolute_deadline = (
+            now + RELAY_ABSOLUTE_TTL if absolute_deadline is None else absolute_deadline
+        )
+        self.used_bytes = used_bytes
         self.ready = False
 
     def remaining_time(self) -> float:
@@ -130,6 +140,8 @@ def create_app(
     root = Path(mobile_dir).resolve()
     rooms: dict[str, Room] = {}
     relay_rooms: dict[str, RelayRoom] = {}
+    relay_usage: dict[str, tuple[int, float, float]] = {}
+    relay_ip_rooms: dict[str, set[str]] = defaultdict(set)
     attempts: dict[str, deque[float]] = defaultdict(deque)
     asset_hashes: dict[str, str] = {}
     for name in STATIC_FILES:
@@ -149,12 +161,28 @@ def create_app(
     app["rooms"] = rooms
     app["attempts"] = attempts
     app["room_lock"] = asyncio.Lock()
+    app["relay_rooms"] = relay_rooms
+    app["relay_usage"] = relay_usage
     relay_cap = _env_limit(
         "CLIPQR_RELAY_CAP_BYTES", RELAY_CAP_DEFAULT, RELAY_CAP_MAX
     )
     max_relay_rooms = _env_limit(
         "CLIPQR_RELAY_MAX_ROOMS", RELAY_ROOMS_DEFAULT, RELAY_ROOMS_MAX
     )
+
+    def _sweep_relay() -> None:
+        now = time.monotonic()
+        for key, (_used, last_activity, absolute_deadline) in list(relay_usage.items()):
+            if min(absolute_deadline, last_activity + RELAY_IDLE_TTL) - now <= 0:
+                del relay_usage[key]
+        for key, existing in list(relay_rooms.items()):
+            if not existing.peers and existing.remaining_time() <= 0:
+                del relay_rooms[key]
+                for ip_set in list(relay_ip_rooms.values()):
+                    ip_set.discard(key)
+        for ip, ip_set in list(relay_ip_rooms.items()):
+            if not ip_set:
+                del relay_ip_rooms[ip]
 
     @web.middleware
     async def headers(request: web.Request, handler):
@@ -208,7 +236,7 @@ def create_app(
     app.router.add_get("/", static_file)
     app.router.add_get("/{name:check|app\\.js|style\\.css|hash\\.js|check\\.js}", static_file)
 
-    def check_socket(request: web.Request) -> None:
+    def check_socket(request: web.Request) -> str:
         request_origin = request.headers.get("Origin")
         if request_origin is not None and request_origin != origin:
             raise web.HTTPForbidden(text="invalid Origin")
@@ -231,6 +259,7 @@ def create_app(
         if len(recent) >= RATE_LIMIT:
             raise web.HTTPTooManyRequests()
         recent.append(now)
+        return peer_ip
 
     async def pair(request: web.Request) -> web.StreamResponse:
         check_socket(request)
@@ -316,12 +345,13 @@ def create_app(
         return ws
 
     async def relay(request: web.Request) -> web.StreamResponse:
-        check_socket(request)
+        peer_ip = check_socket(request)
         ws = web.WebSocketResponse(max_msg_size=RELAY_FRAME_MAX + 1, heartbeat=20, timeout=2)
         await ws.prepare(request)
         room = None
         peer = None
         writer = None
+        room_id: str | None = None
         close_code = 1001
         try:
             first = await ws.receive(timeout=5)
@@ -335,15 +365,29 @@ def create_app(
                     or not ROOM_RE.fullmatch(bind["room"])
                     or not TOKEN_RE.fullmatch(bind["challenge"])):
                 raise ValueError
-            for key, existing in list(relay_rooms.items()):
-                if not existing.peers and existing.remaining_time() <= 0:
-                    del relay_rooms[key]
+            _sweep_relay()
             room_id, side = bind["room"], bind["side"]
             room = relay_rooms.get(room_id)
             if room is None:
                 if len(relay_rooms) >= max_relay_rooms:
                     raise ValueError
-                room = relay_rooms[room_id] = RelayRoom()
+                if (
+                    room_id not in relay_ip_rooms.get(peer_ip, ())
+                    and len(relay_ip_rooms.get(peer_ip, ())) >= RELAY_MAX_ROOMS_PER_IP
+                ):
+                    raise ValueError
+                saved = relay_usage.pop(room_id, None)
+                if saved is not None:
+                    used_bytes, last_activity, absolute_deadline = saved
+                    room = RelayRoom(
+                        used_bytes=used_bytes,
+                        last_activity=last_activity,
+                        absolute_deadline=absolute_deadline,
+                    )
+                else:
+                    room = RelayRoom()
+                relay_rooms[room_id] = room
+                relay_ip_rooms[peer_ip].add(room_id)
             if side in room.peers or room.remaining_time() <= 0:
                 raise ValueError
             if room.used_bytes >= relay_cap:
@@ -399,8 +443,23 @@ def create_app(
                 partners = list(room.peers.values())
                 room.peers.clear()
                 room.ready = False
-                if room.used_bytes == 0:
-                    relay_rooms.pop(room_id, None)
+                relay_rooms.pop(room_id, None)
+                if room_id is not None:
+                    ip_set = relay_ip_rooms.get(peer_ip)
+                    if ip_set is not None:
+                        ip_set.discard(room_id)
+                        if not ip_set:
+                            relay_ip_rooms.pop(peer_ip, None)
+                    if room.used_bytes > 0 and room.remaining_time() > 0:
+                        relay_usage[room_id] = (
+                            room.used_bytes,
+                            room.last_activity,
+                            room.absolute_deadline,
+                        )
+                        max_usage = max_relay_rooms * 16
+                        if len(relay_usage) > max_usage:
+                            oldest = min(relay_usage, key=lambda k: relay_usage[k][1])
+                            relay_usage.pop(oldest, None)
                 await asyncio.gather(*(p.ws.close(code=close_code) for p in partners))
             if writer is not None:
                 writer.cancel()
@@ -412,12 +471,25 @@ def create_app(
     app.router.add_get("/pair", pair)
     app.router.add_get("/relay", relay)
 
-    async def close_sockets(_app: web.Application) -> None:
+    async def _sweep_loop() -> None:
+        while True:
+            await asyncio.sleep(RELAY_SWEEP_INTERVAL)
+            _sweep_relay()
+
+    async def start_sweeper(app_ref: web.Application) -> None:
+        app_ref["relay_sweeper"] = asyncio.create_task(_sweep_loop())
+
+    async def close_sockets(app_ref: web.Application) -> None:
+        sweeper = app_ref.get("relay_sweeper")
+        if sweeper is not None:
+            sweeper.cancel()
+            await asyncio.gather(sweeper, return_exceptions=True)
         sockets = [
             ws for room in rooms.values() for ws in (room.creator, room.joiner) if ws is not None
         ] + [peer.ws for room in relay_rooms.values() for peer in room.peers.values()]
         await asyncio.gather(*(ws.close(code=1001) for ws in sockets), return_exceptions=True)
 
+    app.on_startup.append(start_sweeper)
     app.on_shutdown.append(close_sockets)
     return app
 
