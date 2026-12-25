@@ -415,15 +415,21 @@ class Store:
             raise OSError("Synced receive destinations are not supported.")
         self._base.mkdir(exist_ok=True)
         self._folder.mkdir(exist_ok=True)
-        self._ancestor_handles = [
-            _directory_handle(downloads),
-            _directory_handle(self._base),
-            _directory_handle(self._folder),
-        ]
-        self._folder_handle = _directory_handle(self._folder)
-        self._stage_dir = self._folder / ".clipqr-staging"
-        _private_directory(self._stage_dir)
-        self._stage_handle = _directory_handle(self._stage_dir)
+        self._ancestor_handles = []
+        self._folder_handle = None
+        self._stage_handle = None
+        self._stages = set()
+        self._closed = False
+        try:
+            self._ancestor_handles.append(_directory_handle(downloads))
+            self._ancestor_handles.append(_directory_handle(self._base))
+            self._folder_handle = _directory_handle(self._folder)
+            self._stage_dir = self._folder / ".clipqr-staging"
+            _private_directory(self._stage_dir)
+            self._stage_handle = _directory_handle(self._stage_dir)
+        except BaseException:
+            self.close()
+            raise
         self._cleanup_stale()
 
     @property
@@ -519,10 +525,14 @@ class Store:
         for stage in tuple(self._stages):
             stage.abort()
         kernel = _kernel()
-        kernel.CloseHandle(self._stage_handle)
-        kernel.CloseHandle(self._folder_handle)
-        for handle in self._ancestor_handles:
-            kernel.CloseHandle(handle)
+        seen: set[int] = set()
+        for handle in (self._stage_handle, self._folder_handle, *self._ancestor_handles):
+            if handle is not None and id(handle) not in seen:
+                seen.add(id(handle))
+                kernel.CloseHandle(handle)
+        self._stage_handle = None
+        self._folder_handle = None
+        self._ancestor_handles.clear()
         self._closed = True
 
 
