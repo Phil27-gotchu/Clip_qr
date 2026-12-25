@@ -169,6 +169,20 @@ class ReceiveControllerV2Tests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(pong_event.wait(), timeout=2)
         receiver._executor.shutdown(wait=True, cancel_futures=True)
 
+    async def test_cancel_without_transfer_or_running_loop_clears_publication_block(self):
+        events = []
+        receiver = self.make_receiver(events)
+        receiver._approved = True
+        receiver._link_authenticated = True
+        receiver._transfer = None
+        receiver._on_message(json.dumps({"op": "cancel"}))
+        self.assertFalse(receiver._publication_blocked)
+
+        receiver._loop = None
+        receiver.cancel_transfer()
+        self.assertFalse(receiver._publication_blocked)
+        receiver._executor.shutdown(wait=True, cancel_futures=True)
+
 
 if __name__ == "__main__":
     unittest.main()

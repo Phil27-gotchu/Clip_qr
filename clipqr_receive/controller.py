@@ -426,13 +426,37 @@ class Receiver:
                 return
         transfer = self._transfer
         if transfer is None:
+            if cancel_message:
+                with self._lock:
+                    if not self._revoked:
+                        self._publication_blocked = False
             return
         if not self._message_slots.acquire(blocking=False):
+            if cancel_message:
+                with self._lock:
+                    if not self._revoked:
+                        self._publication_blocked = False
             self._schedule(self._finish, "failed", "The receive queue is full.")
             return
-        future = asyncio.run_coroutine_threadsafe(
-            self._handle_transfer(transfer, message, token), self._loop
-        )
+        loop = self._loop
+        if loop is None or not loop.is_running():
+            self._message_slots.release()
+            if cancel_message:
+                with self._lock:
+                    if not self._revoked:
+                        self._publication_blocked = False
+            return
+        try:
+            future = asyncio.run_coroutine_threadsafe(
+                self._handle_transfer(transfer, message, token), loop
+            )
+        except RuntimeError:
+            self._message_slots.release()
+            if cancel_message:
+                with self._lock:
+                    if not self._revoked:
+                        self._publication_blocked = False
+            return
         future.add_done_callback(
             lambda completed: self._message_done(completed, cancel_message=cancel_message)
         )
@@ -1426,13 +1450,13 @@ class Receiver:
         ).add_done_callback(self._transfer_done)
 
     def cancel_transfer(self) -> None:
+        loop = self._loop
+        if loop is None or not loop.is_running():
+            return
         with self._lock:
             if self._revoked or self._publication_blocked:
                 return
             self._publication_blocked = True
-        loop = self._loop
-        if loop is None or not loop.is_running():
-            return
 
         async def drain_cancel() -> None:
             transfer = self._transfer
@@ -1442,7 +1466,13 @@ class Receiver:
                 if not self._revoked:
                     self._publication_blocked = False
 
-        future = asyncio.run_coroutine_threadsafe(drain_cancel(), loop)
+        try:
+            future = asyncio.run_coroutine_threadsafe(drain_cancel(), loop)
+        except RuntimeError:
+            with self._lock:
+                if not self._revoked:
+                    self._publication_blocked = False
+            return
         future.add_done_callback(self._transfer_done)
 
     def stop(self) -> None:
