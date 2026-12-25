@@ -326,6 +326,36 @@ class ReceiveStorageTests(unittest.TestCase):
             _check_pdf(io.BytesIO(b"%PDF-1.5\n1 0 obj << /Encrypt 2 0 R >> endobj\n%%EOF"))
         self.assertTrue(any("encrypted" in m for m in logs.output))
 
+        # Hex-escaped /Obj#53tm and /Filter /Flate#44ecode must still be inspected
+        hex_bypass = (
+            b"%PDF-1.5\n1 0 obj\n<< /Type /Obj#53tm /Filter /Flate#44ecode >>\nstream\n"
+            + zlib.compress(b"2 0 << /#4aS (alert) >>")
+            + b"\nendstream\nendobj\n%%EOF"
+        )
+        with self.assertRaises(ValueError):
+            _check_pdf(io.BytesIO(hex_bypass))
+
+        # Nested << /DecodeParms << ... >> >> /ObjStm must still be inspected
+        nested_dict = (
+            b"%PDF-1.5\n1 0 obj\n<< /Type /ObjStm /DecodeParms << /Predictor 12 /Columns 4 >> /Filter /FlateDecode >>\nstream\n"
+            + zlib.compress(b"2 0 << /JavaScript (alert) >>")
+            + b"\nendstream\nendobj\n%%EOF"
+        )
+        with self.assertRaises(ValueError):
+            _check_pdf(io.BytesIO(nested_dict))
+
+        # 1 MiB repeated '<<' must finish quickly with zero ReDoS
+        import time
+        t0 = time.perf_counter()
+        _check_pdf(io.BytesIO(b"%PDF-1.7\n/ObjStm\n" + b"<<" * 500_000 + b"\n%%EOF"))
+        self.assertLess(time.perf_counter() - t0, 1.0)
+
+        # RTF \fldinst with >64-byte gap before DDEAUTO must be rejected
+        from clipqr_receive.validation import _check_rtf
+        wide_rtf = b"{\\rtf1\\ansi {\\field{\\*\\fldinst " + (b"\\f0\\fs24\\lang1033 " * 6) + b"DDEAUTO cmd}}}"
+        with self.assertRaises(ValueError):
+            _check_rtf(io.BytesIO(wide_rtf), len(wide_rtf))
+
         # Real workspace PDFs pass
         for name in (
             "Gent_1958_Indentation_Hardness_and_Youngs_Modulus.pdf",

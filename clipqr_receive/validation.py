@@ -192,11 +192,9 @@ _PDF_ACTIVE_RE = re.compile(
     rb"/javascript|/js|/launch|/embeddedfile|/richmedia|/xfa|/openaction|/aa",
     re.IGNORECASE,
 )
-_PDF_OBJSTM_RE = re.compile(
-    rb"<<[^>]*?/Type\s*/ObjStm\b[^>]*?>>\s*stream\r?\n",
-    re.DOTALL | re.IGNORECASE,
-)
 _PDF_FILTER_RE = re.compile(rb"/Filter\s*(?:\[([^\]]*)\]|(/[^\s<>\[\]/]+))", re.IGNORECASE)
+_PDF_STREAM_KW_RE = re.compile(rb"stream\r?\n")
+_PDF_OBJSTM_TYPE_RE = re.compile(rb"/Type\s*/ObjStm\b", re.IGNORECASE)
 _PDF_OBJSTM_MAX_STREAMS = 1024
 _PDF_OBJSTM_MAX_STREAM_BYTES = 4 * 1024 * 1024
 _PDF_OBJSTM_MAX_TOTAL_BYTES = 16 * 1024 * 1024
@@ -204,20 +202,65 @@ _PDF_OBJSTM_RATIO_MIN_BYTES = 1 * 1024 * 1024
 _PDF_OBJSTM_MAX_RATIO = 50
 
 
-def _inspect_pdf_objstm(data: bytes) -> None:
-    if b"/Encrypt" in data:
-        _LOG.warning("PDF is encrypted; compressed object streams were not inspected.")
-        trace("validate", "pdf_uninspected", reason="encrypted")
+def _extract_preceding_dict(window: bytes) -> bytes | None:
+    """Linearly extract the balanced PDF <<...>> dictionary ending near window end."""
+    end = window.rfind(b">>")
+    if end == -1:
+        return None
+    depth = 0
+    pos = end + 1
+    while pos >= 1:
+        pair = window[pos - 1 : pos + 1]
+        if pair == b">>":
+            depth += 1
+            pos -= 2
+        elif pair == b"<<":
+            depth -= 1
+            if depth == 0:
+                return window[pos - 1 : end + 2]
+            pos -= 2
+        else:
+            pos -= 1
+    return None
+
+
+def _inspect_pdf_objstm(source: BinaryIO) -> None:
+    source.seek(0)
     stream_count = 0
     total_inflated = 0
-    for match in _PDF_OBJSTM_RE.finditer(data):
+    carry = b""
+    base_offset = 0
+    scan_pos = 0
+    while True:
+        source.seek(scan_pos)
+        block = source.read(64 * 1024)
+        if not block:
+            return
+        buf = carry + block
+        buf_start = scan_pos - len(carry)
+        match = _PDF_STREAM_KW_RE.search(buf)
+        if match is None:
+            carry = buf[-4096:]
+            scan_pos += len(block)
+            continue
+        dict_raw = _extract_preceding_dict(buf[: match.start()])
+        stream_data_offset = buf_start + match.end()
+        if dict_raw is None:
+            advance = match.end()
+            scan_pos = buf_start + advance
+            carry = b""
+            continue
+        header = _decode_pdf_hex_names(dict_raw)
+        if not _PDF_OBJSTM_TYPE_RE.search(header):
+            scan_pos = stream_data_offset
+            carry = b""
+            continue
         stream_count += 1
         if stream_count > _PDF_OBJSTM_MAX_STREAMS:
             trace("validate", "rejected", reason="pdf_objstm_count", ext="pdf")
             raise ValueError(
                 "This PDF contains too many compressed object streams and was rejected."
             )
-        header = match.group(0)
         filter_match = _PDF_FILTER_RE.search(header)
         if filter_match is not None:
             raw_filter = (filter_match.group(1) or filter_match.group(2) or b"").strip()
@@ -226,72 +269,90 @@ def _inspect_pdf_objstm(data: bytes) -> None:
                     "PDF /ObjStm uses an unsupported filter and was not inspected."
                 )
                 trace("validate", "pdf_uninspected", reason="unsupported_filter")
+                scan_pos = stream_data_offset
+                carry = b""
                 continue
         else:
+            scan_pos = stream_data_offset
+            carry = b""
             continue
-        start = match.end()
-        end = data.find(b"endstream", start)
-        if end == -1:
-            trace("validate", "rejected", reason="pdf_objstm_malformed", ext="pdf")
-            raise ValueError(
-                "This PDF contains a corrupted compressed object stream and was rejected."
-            )
-        compressed = data[start:end].rstrip(b"\r\n")
-        comp_len = len(compressed)
+        # Stream compressed bytes directly from source until 'endstream'.
+        source.seek(stream_data_offset)
         decompressor = zlib.decompressobj()
         stream_inflated = 0
-        carry = b""
+        comp_len = 0
+        active_carry = b""
         remaining_stream = _PDF_OBJSTM_MAX_STREAM_BYTES
         remaining_total = _PDF_OBJSTM_MAX_TOTAL_BYTES - total_inflated
-        pos = 0
+        end_offset: int | None = None
+        tail_carry = b""
         try:
-            while pos < comp_len or decompressor.unconsumed_tail:
-                allowed = min(remaining_stream, remaining_total)
-                if allowed <= 0:
-                    trace("validate", "rejected", reason="pdf_objstm_oversize", ext="pdf")
+            while True:
+                raw_chunk = source.read(64 * 1024)
+                if not raw_chunk:
+                    trace("validate", "rejected", reason="pdf_objstm_malformed", ext="pdf")
                     raise ValueError(
-                        "This PDF contains an oversized compressed object stream and was rejected."
+                        "This PDF contains a corrupted compressed object stream and was rejected."
                     )
-                if decompressor.unconsumed_tail:
-                    chunk = decompressor.unconsumed_tail
+                combined_comp = tail_carry + raw_chunk
+                end_idx = combined_comp.find(b"endstream")
+                if end_idx != -1:
+                    comp_piece = combined_comp[:end_idx].rstrip(b"\r\n")
+                    end_offset = source.tell() - len(combined_comp) + end_idx + len(b"endstream")
                 else:
-                    chunk = compressed[pos : pos + 64 * 1024]
-                    pos += len(chunk)
-                out = decompressor.decompress(chunk, max_length=allowed + 1)
-                if len(out) > allowed:
-                    trace("validate", "rejected", reason="pdf_objstm_oversize", ext="pdf")
-                    raise ValueError(
-                        "This PDF contains an oversized compressed object stream and was rejected."
-                    )
-                stream_inflated += len(out)
-                total_inflated += len(out)
-                remaining_stream -= len(out)
-                remaining_total -= len(out)
-                if (
-                    stream_inflated > _PDF_OBJSTM_RATIO_MIN_BYTES
-                    and comp_len > 0
-                    and stream_inflated / comp_len > _PDF_OBJSTM_MAX_RATIO
-                ):
-                    trace("validate", "rejected", reason="pdf_objstm_ratio", ext="pdf")
-                    raise ValueError(
-                        "This PDF contains a suspiciously compressed object stream and was rejected."
-                    )
-                combined = carry + out
-                if _PDF_ACTIVE_RE.search(_decode_pdf_hex_names(combined)):
-                    trace("validate", "rejected", reason="pdf_active_content", ext="pdf")
-                    raise ValueError("Active PDF content is not accepted.")
-                carry = combined[-64:]
-            tail = decompressor.flush()
-            if tail:
+                    if len(combined_comp) <= 16:
+                        tail_carry = combined_comp
+                        continue
+                    comp_piece = combined_comp[:-16]
+                    tail_carry = combined_comp[-16:]
+                comp_len += len(comp_piece)
+                in_buf = comp_piece
+                while in_buf or decompressor.unconsumed_tail:
+                    allowed = min(remaining_stream, remaining_total)
+                    if allowed <= 0:
+                        trace("validate", "rejected", reason="pdf_objstm_oversize", ext="pdf")
+                        raise ValueError(
+                            "This PDF contains an oversized compressed object stream and was rejected."
+                        )
+                    src_chunk = decompressor.unconsumed_tail or in_buf
+                    in_buf = b""
+                    out = decompressor.decompress(src_chunk, max_length=allowed + 1)
+                    if len(out) > allowed:
+                        trace("validate", "rejected", reason="pdf_objstm_oversize", ext="pdf")
+                        raise ValueError(
+                            "This PDF contains an oversized compressed object stream and was rejected."
+                        )
+                    stream_inflated += len(out)
+                    total_inflated += len(out)
+                    remaining_stream -= len(out)
+                    remaining_total -= len(out)
+                    if (
+                        stream_inflated > _PDF_OBJSTM_RATIO_MIN_BYTES
+                        and comp_len > 0
+                        and stream_inflated / comp_len > _PDF_OBJSTM_MAX_RATIO
+                    ):
+                        trace("validate", "rejected", reason="pdf_objstm_ratio", ext="pdf")
+                        raise ValueError(
+                            "This PDF contains a suspiciously compressed object stream and was rejected."
+                        )
+                    check_buf = active_carry + out
+                    if _PDF_ACTIVE_RE.search(_decode_pdf_hex_names(check_buf)):
+                        trace("validate", "rejected", reason="pdf_active_content", ext="pdf")
+                        raise ValueError("Active PDF content is not accepted.")
+                    active_carry = check_buf[-64:]
+                if end_idx != -1:
+                    break
+            flushed = decompressor.flush()
+            if flushed:
                 allowed = min(remaining_stream, remaining_total)
-                if len(tail) > allowed:
+                if len(flushed) > allowed:
                     trace("validate", "rejected", reason="pdf_objstm_oversize", ext="pdf")
                     raise ValueError(
                         "This PDF contains an oversized compressed object stream and was rejected."
                     )
-                stream_inflated += len(tail)
-                total_inflated += len(tail)
-                if _PDF_ACTIVE_RE.search(_decode_pdf_hex_names(carry + tail)):
+                stream_inflated += len(flushed)
+                total_inflated += len(flushed)
+                if _PDF_ACTIVE_RE.search(_decode_pdf_hex_names(active_carry + flushed)):
                     trace("validate", "rejected", reason="pdf_active_content", ext="pdf")
                     raise ValueError("Active PDF content is not accepted.")
         except zlib.error as exc:
@@ -299,6 +360,9 @@ def _inspect_pdf_objstm(data: bytes) -> None:
             raise ValueError(
                 "This PDF contains a corrupted compressed object stream and was rejected."
             ) from exc
+        scan_pos = end_offset if end_offset is not None else source.tell()
+        carry = b""
+        _ = base_offset
 
 
 def _check_pdf(source: BinaryIO) -> None:
@@ -311,25 +375,25 @@ def _check_pdf(source: BinaryIO) -> None:
         if not block:
             break
         raw = carry + block
-        if b"/ObjStm" in raw:
-            has_objstm = True
-        if b"/Encrypt" in raw:
-            has_encrypt = True
         sample = _decode_pdf_hex_names(raw)
+        lowered = sample.lower()
+        if b"/objstm" in lowered:
+            has_objstm = True
+        if b"/encrypt" in lowered:
+            has_encrypt = True
         if _PDF_ACTIVE_RE.search(sample):
             trace("validate", "rejected", reason="pdf_active_content", ext="pdf")
             raise ValueError("Active PDF content is not accepted.")
         carry = raw[-64:]
-    if has_encrypt and not has_objstm:
+    if has_encrypt:
         _LOG.warning("PDF is encrypted; compressed object streams were not inspected.")
         trace("validate", "pdf_uninspected", reason="encrypted")
-    elif has_objstm:
-        source.seek(0)
-        _inspect_pdf_objstm(source.read())
+    if has_objstm:
+        _inspect_pdf_objstm(source)
 
 
 _RTF_DANGEROUS_FLDINST_RE = re.compile(
-    rb"\\fldinst(?![a-z]).{0,64}\b(?:ddeauto|dde|includepicture|includetext|link)\b",
+    rb"\\fldinst(?![a-z])[^}]{0,2048}\b(?:ddeauto|dde|includepicture|includetext|link)\b",
     re.DOTALL,
 )
 
@@ -359,7 +423,7 @@ def _check_rtf(source: BinaryIO, size: int) -> None:
         if any(marker in sample for marker in active) or _RTF_DANGEROUS_FLDINST_RE.search(sample):
             trace("validate", "rejected", reason="rtf_active_content", ext="rtf", size=size)
             raise ValueError("Active RTF content is not accepted.")
-        carry = sample[-96:]
+        carry = sample[-2112:]
 
 
 def validate_content(path: Path, name: str, handle: BinaryIO | None = None) -> None:
