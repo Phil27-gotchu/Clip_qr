@@ -253,7 +253,7 @@ def create_app(
             raise web.HTTPForbidden(text="invalid Origin")
         peer_ip = request.remote or "unknown"
         if trust_proxy_ip:
-            forwarded = request.headers.get("X-Forwarded-For", "")
+            forwarded = ",".join(request.headers.getall("X-Forwarded-For", ()))
             parts = [part.strip() for part in forwarded.split(",") if part.strip()]
             if parts:
                 peer_ip = parts[-1]
