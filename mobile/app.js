@@ -2,6 +2,10 @@
 // ClipQR phone sender. Pair secrets are consumed from the URL fragment and never persisted.
 (() => {
   const $ = id => document.getElementById(id);
+  function openTrustDb(){return new Promise((resolve,reject)=>{if(!window.indexedDB)return reject(Error("IndexedDB unavailable"));const req=indexedDB.open("clipqr-trust",1);req.onupgradeneeded=()=>{req.result.createObjectStore("devices");};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
+  async function saveTrustRecord(rec){const db=await openTrustDb();return new Promise((resolve,reject)=>{const tx=db.transaction("devices","readwrite");tx.objectStore("devices").put(rec,"primary");tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);});}
+  async function getTrustRecord(){try{const db=await openTrustDb();return await new Promise((resolve)=>{const tx=db.transaction("devices","readonly");const r=tx.objectStore("devices").get("primary");r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>resolve(null);});}catch{return null;}}
+  async function clearTrustRecord(){try{const db=await openTrustDb();return await new Promise((resolve)=>{const tx=db.transaction("devices","readwrite");tx.objectStore("devices").delete("primary");tx.oncomplete=()=>resolve();tx.onerror=()=>resolve();});}catch{}}
   const stateIds=["pair","compose","screen-url","screen-review","screen-sending","screen-success","screen-reconnecting","screen-ended"];
   function screen(id){for(const key of stateIds){const el=$(key);if(el)el.hidden=key!==id;}document.body.classList.toggle("is-reconnecting",id==="screen-reconnecting");const pill=$("connection-pill"),pillText=$("connection-pill-text"),transport=$("transport-label");if(id==="screen-reconnecting"){pill.hidden=false;pill.classList.add("reconnecting");if(pillText)pillText.textContent="Reconnecting";}else if(confirmed&&id!=="screen-ended"){pill.hidden=false;pill.classList.remove("reconnecting");if(pillText)pillText.textContent=path==="relay"?"Encrypted via server":"Direct";}else{pill.hidden=true;pill.classList.remove("reconnecting");}if(transport)transport.lastChild.textContent=confirmed?(path==="relay"?" Encrypted via server":" End-to-end encrypted direct"):" Encrypted connection";$("disconnect").hidden=id==="screen-ended"||id==="screen-reconnecting";}
   const status = $("status"), connection = $("connection"), codePanel = $("code-panel");
@@ -39,7 +43,7 @@
   function exactMessage(value,keys){return value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));}
   async function verifyClientAssets(){if(!appProtocol)throw Error("This phone page is too old. Refresh it and scan again.");const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);try{const response=await fetch("/version",{cache:"no-store",headers:{Accept:"application/json"},signal:controller.signal});if(!response.ok)throw Error("The phone page could not verify its version. Refresh and rescan.");const version=await response.json();if(!version||version.proto!==2||typeof version.build!=="string"||!version.files||typeof version.files!=="object")throw Error("The PC service and phone page use different protocol versions. Refresh and rescan.");buildId=/^[A-Za-z0-9._+-]{1,64}$/.test(version.build)?version.build:"unavailable";for(const name of ["app.js","hash.js","style.css"]){const expected=version.files[name];if(!validHex64.test(expected||""))throw Error("The phone page could not verify its assets. Refresh and rescan.");const asset=await fetch(`/${name}`,{cache:"no-store",signal:controller.signal});if(!asset.ok)throw Error("The phone page could not verify its assets. Refresh and rescan.");const digest=await appProtocol.digestHex(new Uint8Array(await asset.arrayBuffer()));if(digest!==expected)throw Error("A phone app file is stale. Refresh this page and scan the current code again.");}for(const name of ["app.js","hash.js"]){const tag=[...document.scripts].find(el=>new URL(el.src,location.href).pathname===`/${name}`);const expected=version.files[name];const expectedSri=`sha256-${btoa(String.fromCharCode(...expected.match(/../g).map(x=>parseInt(x,16))))}`;if(tag?.integrity&&tag.integrity!==expectedSri)throw Error("This phone page is stale. Refresh it and scan again.");}localClientHash=version.files["app.js"];return version;}finally{clearTimeout(timer);}}
   function sendPair(obj){if(!ws||ws.readyState!==WebSocket.OPEN)throw Error("Pairing connection closed.");ws.send(JSON.stringify(obj));}
-  async function connect(){const token=++pairEpoch;helloSeen=false;helloSent=false;answerStarted=false;pairApproved=false;confirmed=false;ready=false;signalingComplete=false;peerRelay=false;sessionStartedAt=0;sessionDeadline=0;idleDeadline=0;sessionReason="NOT_CONNECTED";buildId="unavailable";try{parseFragment();if(location.protocol!=="https:")throw Error("ClipQR requires a secure HTTPS connection.");if(pairVersion===2)await verifyClientAssets();if(token!==pairEpoch)return;ws=new WebSocket(`${location.origin.replace(/^https:/,"wss:")}/pair`);const socket=ws;socket.onopen=()=>{if(socket!==ws)return;socket.send(JSON.stringify(pairVersion===2?{op:"join",room,proto:2}:{op:"join",room}));};socket.onmessage=e=>{incomingQueue=incomingQueue.then(()=>handlePairMessage(e.data,token)).catch(fail);};socket.onerror=()=>{if(socket===ws&&!pairApproved)fail(Error("Could not reach the PC. Check the link and try again."));};socket.onclose=event=>{if(socket!==ws)return;if(!pairApproved&&!confirmed)fail(Error(event.code===1008?"Phone and PC versions do not match. Refresh and rescan.":"Pairing ended. Ask your PC for a new link."));};}catch(e){fail(e);}}
+  async function connect(trustedRec = null){const token=++pairEpoch;helloSeen=false;helloSent=false;answerStarted=false;pairApproved=false;confirmed=false;ready=false;signalingComplete=false;peerRelay=false;sessionStartedAt=0;sessionDeadline=0;idleDeadline=0;sessionReason="NOT_CONNECTED";buildId="unavailable";const box=$("trusted-reconnect");if(box)box.hidden=true;try{if(trustedRec){pairVersion=2;room=trustedRec.room;pairSecret=Uint8Array.from(atob(trustedRec.secret_b64),c=>c.charCodeAt(0));}else{parseFragment();}if(location.protocol!=="https:")throw Error("ClipQR requires a secure HTTPS connection.");if(pairVersion===2)await verifyClientAssets();if(token!==pairEpoch)return;ws=new WebSocket(`${location.origin.replace(/^https:/,"wss:")}/pair`);const socket=ws;socket.onopen=()=>{if(socket!==ws)return;socket.send(JSON.stringify(pairVersion===2?{op:"join",room,proto:2}:{op:"join",room}));};socket.onmessage=e=>{incomingQueue=incomingQueue.then(()=>handlePairMessage(e.data,token)).catch(fail);};socket.onerror=()=>{if(socket===ws&&!pairApproved)fail(Error("Could not reach the PC. Check the link and try again."));};socket.onclose=event=>{if(socket!==ws)return;if(!pairApproved&&!confirmed)fail(Error(event.code===1008?"Phone and PC versions do not match. Refresh and rescan.":"Pairing ended. Ask your PC for a new link."));};}catch(e){fail(e);}}
   async function handlePairMessage(data,token){if(token!==pairEpoch||!ws)return;const m=JSON.parse(data);if(!m||typeof m!=="object"||Array.isArray(m)||typeof m.op!=="string")throw Error("Unexpected pairing response.");if(pairVersion===2&&(m.proto!==2))throw Error("Phone and PC versions do not match. Refresh and rescan.");if(m.op==="ready"&&(pairVersion===2?exactMessage(m,["op","proto"]):exactMessage(m,["op"])))return;if(m.op==="peer"&&(pairVersion===2?exactMessage(m,["op","proto"]):exactMessage(m,["op"]))){connection.textContent="PC found · checking identity…";if(pairVersion===2&&!helloSent){helloSent=true;sendPair(appProtocol.makeHello(localClientHash));}return;}if(m.op==="hello"&&pairVersion===2){peerRelay=appProtocol.validateHello(m).relay;helloSeen=true;return;}if(m.op==="approved"&&(pairVersion===2?exactMessage(m,["op","proto"]):exactMessage(m,["op"]))){pairApproved=true;connection.textContent="Approved · connecting securely…";if(relayBindTimer)clearTimeout(relayBindTimer);relayBindTimer=setTimeout(()=>{relayBindTimer=null;if(!confirmed)openRelay("approval-timeout");},8000);return;}if(m.op==="rejected"&&(pairVersion===2?exactMessage(m,["op","proto"]):exactMessage(m,["op"]))){endSession("Your PC rejected this pairing.");return;}if(m.op==="ended"&&pairVersion===2&&exactMessage(m,["op","proto","reason"])&&typeof m.reason==="string"){endSession(`Session ended (${m.reason}).`);return;}if(m.op==="error"&&pairVersion===2&&exactMessage(m,["op","proto","reason"])&&typeof m.reason==="string")throw Error(m.reason==="VERSION_MISMATCH"?"Phone and PC versions do not match. Refresh and rescan.":"Pairing was rejected by the PC.");if(m.op==="error"&&pairVersion===1&&exactMessage(m,["op","message"])&&typeof m.message==="string"&&m.message.length<=512)throw Error(m.message);if(m.op!=="offer"||(pairVersion===2&&!helloSeen)||!exactMessage(m,pairVersion===2?["op","proto","box"]:["op","box"])||typeof m.box!=="string"||m.box.length>65536)throw Error("Unexpected pairing response.");offerBox=m.box;await answer(m.box,token);}
   async function answer(box,token){if(answerStarted)return;answerStarted=true;let offer=await openBox("offer",box);if(utf8.encode(offer).length>48000||offer&& !offer.startsWith("v=0"))throw Error("Invalid PC offer.");let answerSdp="";const epoch=++linkEpoch;try{if(offer){pc=new RTCPeerConnection({iceServers:[]});const activePc=pc;pc.ondatachannel=e=>{if(token!==pairEpoch||epoch!==linkEpoch||activePc!==pc)return;if(e.channel.label!==(pairVersion===2?"clipqr-v2":"clipqr-v1")||channel){e.channel.close();return;}attachDirectChannel(e.channel,epoch);};pc.onconnectionstatechange=()=>{if(token!==pairEpoch||epoch!==linkEpoch||activePc!==pc)return;if(activePc.connectionState==="disconnected"&&pairApproved)interrupt("direct");if(activePc.connectionState==="failed"&&pairApproved&&!confirmed)openRelay("direct-failed");};await pc.setRemoteDescription({type:"offer",sdp:offer});const localAnswer=await pc.createAnswer();await pc.setLocalDescription(localAnswer);await new Promise((resolve,reject)=>{if(pc.iceGatheringState==="complete")return resolve();let done=false,settle=null;const finish=()=>{if(done)return;done=true;clearTimeout(timer);clearTimeout(settle);resolve();};const timer=setTimeout(()=>reject(Error("Connection setup timed out.")),12000);pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==="complete")finish();};pc.onicecandidate=ev=>{if(!ev.candidate)finish();else if(!settle)settle=setTimeout(finish,1500);};});answerSdp=pc.localDescription?.sdp||"";if(answerSdp&&!answerSdp.startsWith("v=0"))answerSdp="";}}catch{answerSdp="";try{pc?.close();}catch{}pc=null;}const sealedAnswer=await seal("answer",answerSdp);if(token!==pairEpoch)return;answerBox=sealedAnswer;pendingCode=await verifyCode(box,sealedAnswer);$("code").textContent=`${pendingCode.slice(0,3)} ${pendingCode.slice(3)}`;codePanel.hidden=false;show("Nothing can be sent until you approve on your PC.");connection.textContent="Waiting for approval on your PC";sendPair(pairVersion===2?{op:"answer",proto:2,box:sealedAnswer}:{op:"answer",box:sealedAnswer});signalingComplete=true;setTimeout(()=>{if(token===pairEpoch&&!pairApproved)fail(Error("Approval timed out. Start a new pairing on your PC."));},30000);}
   function endSession(message = "", reason = "FAILED") {
@@ -81,7 +85,35 @@
        if (!m || typeof m !== "object" || Array.isArray(m) || typeof m.op !== "string") {
          return fail(Error("Invalid message from PC."));
        }
-       if (m.op === "ready") {
+       if (m.op === "trust_challenge" && pairVersion === 2 &&
+          exactMessage(m, ["op", "nonce"]) && typeof m.nonce === "string" && validId.test(m.nonce)) {
+        const rec = await getTrustRecord();
+        if (!rec || !rec.keyPair) return fail(Error("Trusted device key missing. Scan a new QR code."));
+        const msg = utf8.encode(`ClipQR/2:trust-auth:${rec.device_id}:${m.nonce}`);
+        const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, rec.keyPair.privateKey, msg));
+        const sigB64 = btoa(String.fromCharCode(...sig));
+        await sendAppText(JSON.stringify({ op: "trust_proof", device_id: rec.device_id, sig: sigB64 }), true);
+        return;
+      }
+      if (m.op === "trust_offer" && pairVersion === 2 &&
+          exactMessage(m, ["op", "device_id", "room", "secret", "nonce"]) &&
+          typeof m.device_id === "string" && validId.test(m.device_id) &&
+          typeof m.room === "string" && validId.test(m.room) &&
+          typeof m.secret === "string" && typeof m.nonce === "string" && validId.test(m.nonce)) {
+        try {
+          const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]);
+          const spki = new Uint8Array(await crypto.subtle.exportKey("spki", kp.publicKey));
+          const pubB64 = btoa(String.fromCharCode(...spki));
+          const msg = utf8.encode(`ClipQR/2:trust-bind:${m.device_id}:${m.nonce}`);
+          const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, kp.privateKey, msg));
+          const sigB64 = btoa(String.fromCharCode(...sig));
+          await saveTrustRecord({ device_id: m.device_id, room: m.room, secret_b64: m.secret, keyPair: kp });
+          await sendAppText(JSON.stringify({ op: "trust_accept", device_id: m.device_id, pubkey: pubB64, sig: sigB64 }));
+          show("This phone is remembered for 1-tap reconnect.");
+        } catch {}
+        return;
+      }
+      if (m.op === "ready") {
          await handleDirectReady(m);
          return;
        }
@@ -278,5 +310,22 @@
   $("ended-copy-details").onclick = () => copyDetails($("ended-copy-status"));
     document.addEventListener("visibilitychange",async()=>{if(active&&document.visibilityState==="visible"&&!wakeLock&&navigator.wakeLock)wakeLock=await navigator.wakeLock.request("screen").catch(()=>null);if(document.visibilityState==="visible"&&confirmed){const viable=path==="relay"?relayLive&&relaySocket?.readyState===WebSocket.OPEN:channel?.readyState==="open";if(!viable)interrupt(path);}});
    $("reconnect-disconnect").onclick=$("disconnect").onclick;
-  connect();
+  (async () => {
+    if (location.hash) { connect(); return; }
+    const rec = await getTrustRecord();
+    if (rec && rec.room && rec.secret_b64 && rec.keyPair) {
+      connection.textContent = "Saved PC ready";
+      show("Tap Connect to reconnect without scanning a QR code.");
+      const box = $("trusted-reconnect");
+      if (box) box.hidden = false;
+      $("trusted-connect").onclick = () => connect(rec);
+      $("trusted-forget").onclick = async () => {
+        await clearTrustRecord();
+        if (box) box.hidden = true;
+        show("Saved PC forgotten. Scan a new QR code to connect.");
+      };
+    } else {
+      connect();
+    }
+  })();
 })();
