@@ -17,3 +17,12 @@ PROGRESS.md
 _tmp_query.py
 opencode.jsonc
 Gent_1958_*.pdf
+tools/receive_visual/
+tools/receive_e2e.py
+tools/preview_receive.py
+tools/receive_probe.py
+tools/receive_qr_qa.py
+tools/verify_receive_build.ps1
+tools/receive_mobile_states.py
+tools/receive_browser_qa.py
+docs/receive-design.md
