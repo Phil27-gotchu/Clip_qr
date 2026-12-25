@@ -83,9 +83,13 @@ func scheduleFlushLocked() {
 	if outFlushTimer != nil {
 		return
 	}
-	outFlushTimer = time.AfterFunc(time.Millisecond, func() {
+	var t *time.Timer
+	t = time.AfterFunc(time.Millisecond, func() {
 		outMu.Lock()
 		defer outMu.Unlock()
+		if outFlushTimer != t {
+			return
+		}
 		outFlushTimer = nil
 		if outBroken.Load() || outW.Buffered() == 0 {
 			return
@@ -94,6 +98,21 @@ func scheduleFlushLocked() {
 			outBroken.Store(true)
 		}
 	})
+	outFlushTimer = t
+}
+
+func flushOut() {
+	outMu.Lock()
+	defer outMu.Unlock()
+	if outFlushTimer != nil {
+		outFlushTimer.Stop()
+		outFlushTimer = nil
+	}
+	if !outBroken.Load() && outW.Buffered() > 0 {
+		if err := outW.Flush(); err != nil {
+			outBroken.Store(true)
+		}
+	}
 }
 
 func writeFrame(kind byte, payload []byte) error {
@@ -182,6 +201,7 @@ func main() {
 			_ = p.Close()
 		}
 	}
+	defer flushOut()
 	defer closeAll()
 
 	verifyPair := func(p *webrtc.PeerConnection) (string, string, bool) {
