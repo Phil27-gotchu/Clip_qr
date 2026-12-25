@@ -204,6 +204,22 @@ def create_app(
 
     app.middlewares.append(headers)
 
+    cached_index_html: bytes | None = None
+    index_path = (root / "index.html").resolve()
+    if (
+        index_path.parent == root
+        and index_path.is_file()
+        and {"app.js", "hash.js"} <= asset_hashes.keys()
+    ):
+        # Bind both executable resources to this server build. The HTML
+        # asset in /version is the source file before these attributes.
+        html = index_path.read_text(encoding="utf-8")
+        for script in ("app.js", "hash.js"):
+            digest = base64.b64encode(bytes.fromhex(asset_hashes[script])).decode("ascii")
+            src = f'src="/{script}"'
+            html = html.replace(src, f'{src} integrity="sha256-{digest}"')
+        cached_index_html = html.encode("utf-8")
+
     async def static_file(request: web.Request) -> web.StreamResponse:
         name = {
             "": "index.html",
@@ -216,15 +232,8 @@ def create_app(
         path = (root / name).resolve()
         if path.parent != root or not path.is_file():
             raise web.HTTPNotFound()
-        if name == "index.html" and {"app.js", "hash.js"} <= asset_hashes.keys():
-            # Bind both executable resources to this server build. The HTML
-            # asset in /version is the source file before these attributes.
-            html = path.read_text(encoding="utf-8")
-            for script in ("app.js", "hash.js"):
-                digest = base64.b64encode(bytes.fromhex(asset_hashes[script])).decode("ascii")
-                src = f'src="/{script}"'
-                html = html.replace(src, f'{src} integrity="sha256-{digest}"')
-            return web.Response(text=html, content_type="text/html")
+        if name == "index.html" and cached_index_html is not None:
+            return web.Response(body=cached_index_html, content_type="text/html")
         return web.FileResponse(path)
 
     async def healthz(_request: web.Request) -> web.Response:
