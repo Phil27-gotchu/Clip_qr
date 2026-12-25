@@ -164,6 +164,7 @@ class Receiver:
         self._require_transfer_approval = bool(require_transfer_approval)
         self._trusted_device = trusted_device
         self._trust_store = trust_store
+        self._background_tasks: set[asyncio.Task[Any]] = set()
         self._remember_device = False
         self._trust_offer_state: dict[str, Any] | None = None
         self._trust_challenge_nonce: str | None = None
@@ -212,9 +213,12 @@ class Receiver:
         loop = self._loop
         if loop is not None and loop.is_running():
             if inspect.iscoroutinefunction(callback):
-                loop.call_soon_threadsafe(
-                    lambda: asyncio.create_task(callback(*args))
-                )
+                def _spawn() -> None:
+                    task = asyncio.create_task(callback(*args))
+                    self._background_tasks.add(task)
+                    task.add_done_callback(self._background_tasks.discard)
+
+                loop.call_soon_threadsafe(_spawn)
             else:
                 loop.call_soon_threadsafe(callback, *args)
 
