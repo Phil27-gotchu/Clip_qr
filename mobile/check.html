@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>ClipQR · Connection check</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/check.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <a class="brand" href="/" aria-label="ClipQR home"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h6v6H5zM13 5h6v6h-6zM5 13h6v6H5zM13 13h2v2h-2zM17 13h2v6h-2zM13 17h2v2h-2z"/></svg></span> ClipQR</a>
+      <span class="eyebrow">DIAGNOSTIC</span>
+    </header>
+    <section class="hero">
+      <p class="eyebrow">ON-DEVICE CHECK</p>
+      <h1>Is this phone<br>ready to pair?</h1>
+      <p class="lead">Checks the server link and this browser locally. It cannot assess the actual route to your PC from this standalone page. Nothing is uploaded, and no pairing secret is read.</p>
+    </section>
+    <section class="card" aria-labelledby="check-title">
+      <div class="card-heading">
+        <span class="step" aria-hidden="true">01</span>
+        <div>
+          <h2 id="check-title">Connection check</h2>
+          <p>Runs on this device only. Results contain no addresses or secrets.</p>
+        </div>
+      </div>
+      <div id="summary" class="status" role="status" aria-live="polite">Running local checks…</div>
+      <ul id="checks" class="review" aria-label="Check results"></ul>
+      <div class="actions">
+        <button id="rerun" class="button secondary" type="button">Run again</button>
+        <button id="probe" class="button secondary" type="button" disabled>Run ICE probe</button>
+      </div>
+      <button id="copy" class="button primary" type="button" disabled>Copy report</button>
+      <p id="copy-status" class="hint" role="status" aria-live="polite"></p>
+      <p class="info">The optional ICE probe uses no external servers. It only summarizes candidate types and address categories; raw addresses, ports and identifiers stay on this device.</p>
+      <noscript><p class="info">JavaScript is required to run the on-device check.</p></noscript>
+    </section>
+    <section class="card" aria-labelledby="report-title">
+      <div class="card-heading">
+        <span class="step" aria-hidden="true">02</span>
+        <div>
+          <h2 id="report-title">Redacted report</h2>
+          <p>Copy this JSON to share what failed. No room code, pairing key, raw address, port or candidate is included.</p>
+        </div>
+      </div>
+      <label class="field-label" for="report">Diagnostic JSON</label>
+      <textarea id="report" rows="12" readonly spellcheck="false"></textarea>
+    </section>
+    <footer><span>Local check only · nothing is uploaded</span></footer>
+  </main>
+</body>
+</html>
