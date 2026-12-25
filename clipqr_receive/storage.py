@@ -576,7 +576,7 @@ class Staged:
                 os.O_RDWR | os.O_BINARY,
             )
             try:
-                self._file = os.fdopen(fd, "r+b", buffering=0)
+                self._file = os.fdopen(fd, "r+b", buffering=256 * 1024)
             except BaseException:
                 os.close(fd)
                 self._handle = None
