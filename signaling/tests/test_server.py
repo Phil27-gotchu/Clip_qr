@@ -441,6 +441,26 @@ class SignalingTests(unittest.IsolatedAsyncioTestCase):
             await r1.close()
             await r2.close()
 
+    async def test_relay_cleanup_survives_partner_close_error(self):
+        pc = await self.bind_relay("pc", "a" * 64)
+        phone = await self.bind_relay("phone", "b" * 64)
+        await pc.receive_json(timeout=1)
+        await phone.receive_json(timeout=1)
+        relay_room = self.test_server.app["relay_rooms"][ROOM]
+        partner_ws = relay_room.peers["phone"].ws
+        orig_close = partner_ws.close
+
+        async def failing_close(**kwargs):
+            await orig_close(**kwargs)
+            raise RuntimeError("boom on close")
+
+        with patch.object(partner_ws, "close", side_effect=failing_close):
+            await pc.close()
+            closed = await phone.receive(timeout=1)
+            self.assertEqual(closed.type, WSMsgType.CLOSE)
+        await asyncio.sleep(0.05)
+        self.assertNotIn(ROOM, self.test_server.app["relay_rooms"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -460,12 +460,23 @@ def create_app(
                         if len(relay_usage) > max_usage:
                             oldest = min(relay_usage, key=lambda k: relay_usage[k][1])
                             relay_usage.pop(oldest, None)
-                await asyncio.gather(*(p.ws.close(code=close_code) for p in partners))
-            if writer is not None:
-                writer.cancel()
-                await asyncio.gather(writer, return_exceptions=True)
-            if not ws.closed:
-                await ws.close(code=close_code)
+                try:
+                    await asyncio.gather(
+                        *(p.ws.close(code=close_code) for p in partners),
+                        return_exceptions=True,
+                    )
+                finally:
+                    if writer is not None:
+                        writer.cancel()
+                        await asyncio.gather(writer, return_exceptions=True)
+                    if not ws.closed:
+                        await ws.close(code=close_code)
+            else:
+                if writer is not None:
+                    writer.cancel()
+                    await asyncio.gather(writer, return_exceptions=True)
+                if not ws.closed:
+                    await ws.close(code=close_code)
         return ws
 
     app.router.add_get("/pair", pair)
