@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"io"
 	"testing"
 	"time"
 )
@@ -45,5 +46,18 @@ func TestReadFrameRejectsOversize(t *testing.T) {
 	buf.Write(hdr[:])
 	if _, _, err := readFrame(bufio.NewReader(&buf)); err == nil {
 		t.Fatal("expected readFrame to reject oversized binary frame")
+	}
+}
+
+func BenchmarkWriteBinaryFrames(b *testing.B) {
+	payload := make([]byte, maxBinaryBytes)
+	w := bufio.NewWriterSize(io.Discard, ioBufSize)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		for j := 0; j < 2000; j++ {
+			if err := writeFrameTo(w, frameBinary, payload); err != nil {
+				b.Fatal(err)
+			}
+		}
 	}
 }

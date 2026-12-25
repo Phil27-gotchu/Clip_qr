@@ -44,8 +44,11 @@ var (
 	outMu         sync.Mutex
 	outW          = bufio.NewWriterSize(os.Stdout, ioBufSize)
 	outBroken     atomic.Bool
+	outFlushTimer *time.Timer
 	gatherTimeout = 15 * time.Second
 )
+
+const binaryFlushThreshold = 64 * 1024
 
 func waitGather(done <-chan struct{}, timeout time.Duration) bool {
 	timer := time.NewTimer(timeout)
@@ -70,7 +73,27 @@ func writeFrameTo(w *bufio.Writer, kind byte, payload []byte) error {
 			return err
 		}
 	}
-	return w.Flush()
+	if kind != frameBinary || w.Buffered() >= binaryFlushThreshold {
+		return w.Flush()
+	}
+	return nil
+}
+
+func scheduleFlushLocked() {
+	if outFlushTimer != nil {
+		return
+	}
+	outFlushTimer = time.AfterFunc(time.Millisecond, func() {
+		outMu.Lock()
+		defer outMu.Unlock()
+		outFlushTimer = nil
+		if outBroken.Load() || outW.Buffered() == 0 {
+			return
+		}
+		if err := outW.Flush(); err != nil {
+			outBroken.Store(true)
+		}
+	})
 }
 
 func writeFrame(kind byte, payload []byte) error {
@@ -82,6 +105,12 @@ func writeFrame(kind byte, payload []byte) error {
 	if err := writeFrameTo(outW, kind, payload); err != nil {
 		outBroken.Store(true)
 		return err
+	}
+	if kind == frameBinary && outW.Buffered() > 0 {
+		scheduleFlushLocked()
+	} else if outFlushTimer != nil {
+		outFlushTimer.Stop()
+		outFlushTimer = nil
 	}
 	return nil
 }
