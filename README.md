@@ -1,338 +1,161 @@
 # ClipQR
 
-ClipQR shows a QR code of the current clipboard text so you can open a link on your phone. Copy or pick a single file, or share the Wi-Fi this device is using, and ClipQR makes a QR for that.
+Share clipboard text, a single file, or Wi-Fi credentials with a phone via QR
+code. Windows also supports phone-to-PC **Receive** over WebRTC (direct LAN
+preferred, encrypted relay fallback).
 
-This is based on the original ClipQR extension from https://github.com/drien/gnome-shell-extension-clipqr. It was downloaded from that repository and adapted so it works on Fedora with GNOME Shell 51, and it supports GNOME Shell 45–51.
-<img width="1919" height="1129" alt="Pasted image" src="https://github.com/user-attachments/assets/d9ab510f-1a98-40f5-ae3f-49b7b999c900" />
+Based on [gnome-shell-extension-clipqr](https://github.com/drien/gnome-shell-extension-clipqr),
+adapted for GNOME Shell 45–51 and extended with a cross-platform CLI and
+Windows tray app.
 
-Repository: https://github.com/Phil27-gotchu/clip_qr
+![ClipQR screenshot](https://github.com/user-attachments/assets/d9ab510f-1a98-40f5-ae3f-49b7b999c900)
 
-On GNOME, use the Shell extension. On other Linux desktops, Windows, and macOS, use the standalone `clipqr` command. By default, files are shared over the same Wi-Fi or LAN. Choose **Share over the internet…** or use `clipqr --online` to send a file across networks. **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`).
+## Download
 
-ClipQR shares one regular file at a time. Local sharing supports up to 200 MiB. Internet sharing supports up to 2 GB, subject to the [upload hosts' limits](#internet-sharing).
+Download release files and `SHA256SUMS` from
+[Phil27-gotchu/Clip_qr Releases](https://github.com/Phil27-gotchu/Clip_qr/releases):
 
-## GNOME Shell extension
+- `ClipQR-Setup-<version>-x64.exe` — Windows per-user installer (optional startup, off by default)
+- `ClipQR-Standalone-<version>-x64.exe` — Windows single-file executable
+- `ClipQR-Portable-<version>-x64.zip` — Windows portable archive (extract all, run `ClipQR.exe`)
+- `clipqr@phil27-gotchu.shell-extension.zip` — GNOME Shell 45–51 extension
+- `SHA256SUMS` — SHA-256 checksums for all release files
 
-### Requirements
+> **Unsigned builds:** Windows installers and executables are not code-signed.
+> Windows SmartScreen may show a warning. Check `SHA256SUMS` after downloading.
 
-GNOME Shell 45–51 (recent Fedora). NetworkManager (`nmcli`) is required for **Share Wi-Fi**. The extension uses `curl` for **Share over the internet…**. Local sharing needs an inbound TCP connection; internet sharing only needs outbound HTTPS.
+## Quick start
 
-### Install
-
-The extension files in this repository are `metadata.json`, `extension.js`, `resources/qr-code-symbolic.svg`, and `vendor/qrcode.js`. The UUID is `clipqr@phil27-gotchu`.
-
-Install from the zip in this repository. From the folder that contains `clipqr@phil27-gotchu.shell-extension.zip`:
+**GNOME Shell (45–51):**
 
 ```bash
 gnome-extensions install --force ./clipqr@phil27-gotchu.shell-extension.zip
-```
-
-If you cloned this repository and the zip is missing, pack the extension files, then install. From the repository root:
-
-```bash
-gnome-extensions pack --force --extra-source=vendor --extra-source=resources .
-gnome-extensions install --force ./clipqr@phil27-gotchu.shell-extension.zip
-```
-
-You can also copy the repository files into the GNOME extensions directory. From the repository root:
-
-```bash
-mkdir -p ~/.local/share/gnome-shell/extensions/clipqr@phil27-gotchu
-cp metadata.json extension.js ~/.local/share/gnome-shell/extensions/clipqr@phil27-gotchu/
-cp -a resources vendor ~/.local/share/gnome-shell/extensions/clipqr@phil27-gotchu/
-```
-
-Enable the extension:
-
-```bash
 gnome-extensions enable clipqr@phil27-gotchu
 ```
 
-On Wayland, log out and back in so the top-bar icon appears.
-
-### Usage
-
-Clipboard text:
-
-1. Copy some text.
-2. Click the QR icon in the top bar.
-3. Scan the code with a phone.
-
-Copy a file:
-
-1. Copy a single regular file up to 200 MiB.
-2. Click the QR icon in the top bar. ClipQR makes a QR the same way it does for clipboard text.
-3. Scan the code with a phone on the same Wi-Fi. The share link serves the file. There is no download button.
-
-Copying more than one file, or copying a folder, does not make a file QR.
-
-Share a file:
-
-1. Click the QR icon in the top bar.
-2. Choose **Share a file…** and pick one regular file up to 200 MiB.
-3. Scan the code with a phone on the same Wi-Fi. Close the popup to stop sharing.
-
-Share a file over the internet:
-
-1. Click the QR icon, choose **Share over the internet…**, and pick a file.
-2. Wait for the upload. ClipQR tries the next eligible host if one fails.
-3. Scan the QR code from either network. The link opens the file or the host's download page. Closing the popup after upload does not revoke the link.
-
-Share Wi-Fi:
-
-1. Connect this computer to Wi-Fi.
-2. Click the QR icon and choose **Share Wi-Fi**.
-3. Scan the code with a phone to join that network.
-
-If this device is not on Wi-Fi, or the password cannot be read, ClipQR shows a short error instead of a QR.
-
-## Other Linux desktops
-
-Use the standalone `clipqr` command on KDE, XFCE, Arch, Hyprland, Sway, and other non-GNOME desktops. It does not need GNOME Shell. It prints a QR in the terminal.
-
-### Requirements
-
-- Python 3, which Fedora, Debian, Ubuntu, Arch, and most other distros already include
-- For clipboard use on Wayland, including Hyprland and Sway: `wl-clipboard`, which provides `wl-paste`
-- For clipboard use on X11: `xclip`
-
-`xsel` can also read clipboard text on X11. Copied files on X11 need `xclip`.
-
-You can skip the clipboard tools if you pass text or a file path on the command line. `clipqr --wifi` needs NetworkManager (`nmcli`), which Fedora and many other Linux desktops already include.
-
-Fedora:
-
-```bash
-sudo dnf install python3 wl-clipboard xclip
-```
-
-Debian/Ubuntu:
-
-```bash
-sudo apt install python3 wl-clipboard xclip
-```
-
-Arch, including Arch with Hyprland:
-
-```bash
-sudo pacman -S python wl-clipboard xclip
-```
-
-Hyprland is a Wayland compositor, so install `wl-clipboard`. `xclip` is only needed if you also run an X11 session.
-
-Confirm the tools:
-
-```bash
-python3 --version
-wl-paste --version    # Wayland, including Hyprland
-xclip -version        # X11
-```
-
-### Run
-
-From this repository:
-
-```bash
-python3 ./clipqr
-python3 ./clipqr --text "https://example.com"
-python3 ./clipqr "https://example.com"
-python3 ./clipqr --file ./document.pdf
-python3 ./clipqr ./document.pdf
-python3 ./clipqr --online ./document.pdf
-python3 ./clipqr --wifi
-```
-
-`python3 ./clipqr` with no arguments reads the clipboard. If the clipboard holds one copied file, it shares that file. Otherwise it makes a QR of the clipboard text.
-
-If the argument is an existing file path, `clipqr` shares that file. Otherwise it treats the argument as text.
-
-To share a file, leave the command running. Scan the terminal QR from a phone on the same Wi-Fi. The printed link serves the file directly, with no download button. Press Ctrl+C to stop.
-
-For internet sharing, use `--online` with a file path, with `--file`, or by itself after copying one file. ClipQR prints the host, QR code and link, then exits. The standalone command uses Python's standard library and does not require `curl`.
-
-`python3 ./clipqr --wifi` shows a QR for the Wi-Fi this device is using. If it is not on Wi-Fi, or the password cannot be read, `clipqr` prints a short error instead of a QR.
-
-You can also copy `clipqr` onto your `PATH`:
-
-```bash
-install -m 755 ./clipqr ~/.local/bin/clipqr
-clipqr
-clipqr --file ~/document.pdf
-clipqr --wifi
-```
-
-### Wayland, including Hyprland
-
-1. Install `wl-clipboard`.
-2. Copy text, or copy one regular file up to 200 MiB.
-3. Open a terminal and run `python3 ./clipqr` or `clipqr`.
-4. Scan the terminal QR with a phone.
-
-On Hyprland, run that command in a terminal such as kitty or Alacritty. Clipboard access uses `wl-paste` and needs `WAYLAND_DISPLAY` set, which a normal Hyprland session already has.
-
-If clipboard reading fails, pass the text or file yourself:
-
-```bash
-python3 ./clipqr --text "hello from Hyprland"
-python3 ./clipqr --file ~/document.pdf
-```
-
-### X11
-
-1. Install `xclip`.
-2. Copy text, or copy one regular file up to 200 MiB.
-3. Open a terminal and run `python3 ./clipqr` or `clipqr`.
-4. Scan the terminal QR with a phone.
-
-`clipqr` reads the X11 clipboard with `xclip -selection clipboard`. If `xclip` is missing, `xsel` can still read clipboard text, but not a copied file.
-
-## Windows
-
-Use the standalone `clipqr` command in PowerShell or Windows Terminal. The GNOME Shell extension does not run on Windows.
-
-### Requirements
-
-- Python 3. Install it from https://www.python.org/downloads/ or with `winget install Python.Python.3.13`. During setup, enable **Add python.exe to PATH**.
-- Windows PowerShell, which Windows 10 and Windows 11 already include. Clipboard access uses the built-in `Get-Clipboard` command. Do not install extra clipboard packages.
-- Windows Terminal is recommended so the QR block characters display correctly. The older Command Prompt window often cannot draw them.
-
-Confirm Python and PowerShell:
+**Windows (10/11):** run `ClipQR.exe` (or the installer), then click the tray
+icon. From source:
 
 ```powershell
-python --version
-powershell -NoProfile -Command "Get-Command Get-Clipboard"
+python -m pip install -r requirements-windows.txt
+python .\clipqr_tray.py
 ```
 
-If `python` is not found, try `py -3 --version`.
+**Linux / macOS / Windows CLI:**
 
-### Run
+```bash
+python3 ./clipqr                              # clipboard text or single copied file
+python3 ./clipqr --text "https://example.com" # explicit text
+python3 ./clipqr --file ./document.pdf        # local LAN share (up to 200 MiB)
+python3 ./clipqr --online ./document.pdf      # third-party HTTPS upload (up to 2 GB)
+python3 ./clipqr --wifi                       # active Wi-Fi QR (Linux + nmcli only)
+```
 
-Open PowerShell, go to this repository, and run:
+Full platform notes (Wayland, X11, macOS, Windows launchers, firewall tips) are
+in [docs/usage.md](docs/usage.md).
+
+## Privacy and verification
+
+- **Clipboard:** read only when you open the GNOME menu, click **Clipboard** in
+  the Windows tray, open the standalone window / press F5, or run `clipqr` with
+  no arguments. Never uploaded automatically.
+- **Local sharing:** serves one random HTTP link on your LAN (up to 200 MiB).
+  Traffic is **unencrypted**; anyone with the link can download while sharing.
+- **Internet sharing:** opt-in only. Uploads over HTTPS to a third-party host;
+  anyone with the link can download it, and quitting cannot delete already
+  accepted files. See [docs/internet-sharing.md](docs/internet-sharing.md).
+- **Windows Receive (default server):** uses
+  `https://clipqr-signal.grayfield-3920d90d.centralindia.azurecontainerapps.io`
+  unless overridden with `CLIPQR_RECEIVE_ORIGIN`. Direct WebRTC is preferred;
+  fallback `/relay` uses end-to-end **RelayCipher v2** (labelled
+  `Encrypted via server`). Set `CLIPQR_RECEIVE_DIRECT_ONLY=1` to disable relay.
+- **What the server sees & limits:** client IPs are held in memory for rate
+  limiting and relay room caps (no disk writes, `access_log=None`), and opaque
+  encrypted signaling/relay frames are forwarded. Because the server image at
+  `ghcr.io/fenric-h0x/clipqr-signal` is built manually with **no provenance
+  attestation**, and `/version` is self-reported, users cannot verify what
+  server code runs. To check the served web files against commit
+  `86badd8596c03957b33001df49d355c47a80b871`:
 
 ```powershell
-python .\clipqr
-python .\clipqr --text "https://example.com"
-python .\clipqr "https://example.com"
-python .\clipqr --file .\document.pdf
-python .\clipqr .\document.pdf
-python .\clipqr --online .\document.pdf
-python .\clipqr --wifi
+.\scripts\verify-site.ps1
 ```
-
-If `python` is not on PATH:
-
-```powershell
-py -3 .\clipqr
-```
-
-`python .\clipqr` with no arguments reads the clipboard. If Explorer copied one file, ClipQR shares that file. Otherwise it makes a QR of the clipboard text.
-
-`python .\clipqr --wifi` needs NetworkManager (`nmcli`). Windows does not include `nmcli`, so use `--wifi` on Linux.
-
-To copy a file, select it in File Explorer and press Ctrl+C. Then run `python .\clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link serves the file directly, with no download button.
-
-If Windows Firewall asks about Python, allow access on private networks for local sharing. Use `python .\clipqr --online .\document.pdf` to share over the internet, or run `python .\clipqr --online` after copying one file.
-
-You can also copy `clipqr` to a folder on PATH and run `python clipqr`.
-
-If clipboard reading fails, pass the text or file yourself:
-
-```powershell
-python .\clipqr --text "hello from Windows"
-python .\clipqr --file $HOME\document.pdf
-```
-
-## macOS
-
-Use the standalone `clipqr` command in Terminal. The GNOME Shell extension does not run on macOS.
-
-### Requirements
-
-- Python 3. Recent macOS versions include `python3`. You can also install it from https://www.python.org/downloads/ or with Homebrew: `brew install python`.
-- Clipboard text uses the built-in `pbpaste` command.
-- A copied file uses the built-in `osascript` pasteboard tools.
-
-Confirm the tools:
 
 ```bash
-python3 --version
-which pbpaste osascript
+./scripts/verify-site.sh
 ```
 
-### Run
+The default pinned commit in both scripts changes with every server deploy (pass
+`-Commit` / `--commit` to check another commit). See
+[docs/verify.md](docs/verify.md) for what a match does and does **not**
+prove, manual verification commands, and self-hosting.
 
-Open Terminal, go to this repository, and run:
+**Default server cost safeguard:** the built-in Azure Container Apps instance
+scales to zero (`--min-replicas 0`, `--max-replicas 1`), so cold starts can take
+up to 30 seconds. For ongoing hosting, configure an Azure Cost Management budget
+alert alongside the server's `CLIPQR_RELAY_CAP_BYTES` and
+`CLIPQR_RELAY_MAX_ROOMS` limits.
 
-```bash
-python3 ./clipqr
-python3 ./clipqr --text "https://example.com"
-python3 ./clipqr "https://example.com"
-python3 ./clipqr --file ./document.pdf
-python3 ./clipqr ./document.pdf
-python3 ./clipqr --online ./document.pdf
-python3 ./clipqr --wifi
-```
+## Supported platforms
 
-`python3 ./clipqr` with no arguments reads the clipboard. If Finder copied one file, ClipQR shares that file. Otherwise it makes a QR of the clipboard text.
-
-`python3 ./clipqr --wifi` needs NetworkManager (`nmcli`). macOS does not include `nmcli`, so use `--wifi` on Linux.
-
-To copy a file, select it in Finder and press Command-C. Then run `python3 ./clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link serves the file directly, with no download button.
-
-If macOS asks whether Terminal or Python can accept incoming connections, allow it for local sharing. Use `python3 ./clipqr --online ./document.pdf` to share over the internet, or run `python3 ./clipqr --online` after copying one file.
-
-You can also copy `clipqr` onto your `PATH`:
-
-```bash
-install -m 755 ./clipqr /usr/local/bin/clipqr
-clipqr
-clipqr --file ~/document.pdf
-clipqr --wifi
-```
-
-On Apple Silicon with Homebrew, `/opt/homebrew/bin` is the usual PATH folder instead of `/usr/local/bin`.
-
-If clipboard reading fails, pass the text or file yourself:
-
-```bash
-python3 ./clipqr --text "hello from Mac"
-python3 ./clipqr --file ~/document.pdf
-```
-
-## Internet sharing
-
-ClipQR tries larger-capacity hosts first, then smaller ones. The order within each size tier is based on small upload and download probes; speeds vary by network. ClipQR skips hosts whose size or file-type limits don't fit and stops at the first successful upload. A large file may have only one eligible host.
-
-| Order | Host | Maximum used by ClipQR | Retention | QR opens |
+| Platform | Interface | Clipboard tools | Wi-Fi QR | Receive |
 | --- | --- | --- | --- | --- |
-| 1 | [Frisk](https://frisk.page/) | 2 GB/file; 4 GB per 24 hours | First download within 24 hours; retention can extend after that | File |
-| 2 | [Gofile](https://gofile.io/) | 1 GB | 10 days of inactivity | Download page |
-| 3 | [Catbox](https://catbox.moe/) | 200 MB; GIFs 20 MB; excludes `.exe`, `.scr`, `.cpl`, `.doc*` and `.jar` | Two years of inactivity for anonymous uploads | File |
-| 4 | [qu.ax](https://qu.ax/) | 256 MB; supported media formats, archives, PDF and TXT | About 30 days by default | Download page |
-| 5 | [CYX](https://share.cyx.su/) | 125 MiB | Not stated | File |
-| 6 | [Tmpfiles](https://tmpfiles.org/) | 100 MB | 24 hours | Download page |
-| 7 | [Stow](https://stow.im/) | 110 MiB | Not stated | File |
-| 8 | [616169.xyz](https://616169.xyz/) | 50 MB | Not stated | File |
-
-Internet sharing sends your file over HTTPS to a third-party service. Anyone with the link can access the file. Pressing Ctrl+C or closing the menu stops an upload in progress, but it cannot remove any copy a host has already accepted. Use the local option for files you don't want to upload.
+| GNOME Shell 45–51 | Shell extension | Built in | `nmcli` | — |
+| Linux (KDE, XFCE, Hyprland, Sway, etc.) | `clipqr` CLI | `wl-clipboard` (Wayland) / `xclip` (X11) | `nmcli` | — |
+| Windows 10 / 11 (x64) | Tray app, GUI, CLI | Built in (`Get-Clipboard` for CLI) | Windows WLAN (GUI) | Yes |
+| macOS | `clipqr` CLI | `pbpaste` / `osascript` (built in) | — | — |
 
 ## Limits
 
-- Wayland clipboard access needs `wl-paste` and a session with `WAYLAND_DISPLAY` set. Some compositors restrict clipboard tools.
-- X11 clipboard access needs `xclip` or `xsel`.
-- Windows clipboard access uses PowerShell `Get-Clipboard`. Copied files from Explorer need `Get-Clipboard -Format FileDropList`, which Windows 10 and later provide.
-- macOS clipboard text uses `pbpaste`. Copied files use `osascript` to read the pasteboard.
-- Local file sharing works on the same Wi-Fi or LAN. A firewall that blocks the temporary TCP port will stop a local download. Internet sharing requires both devices to be able to reach the upload provider.
-- The terminal QR needs a UTF-8 terminal with a font that can draw block characters. On Windows, use Windows Terminal.
-- Very long clipboard text may be too large for a QR code. Pass a shorter string, or share a file instead.
-- Copying more than one file, or copying a folder, does not make a file QR.
-- **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`). If this device is not on Wi-Fi, or the password cannot be read, ClipQR shows a short error instead of a QR.
+- Shares one regular file at a time (multiple files or folders do not create a
+  file QR). Local limit: 200 MiB; internet limit: up to 2 GB (varies by host).
+- Terminal QR output needs a UTF-8 terminal with block-character support (e.g.
+  Windows Terminal).
+- Very long clipboard text may exceed QR capacity.
+- Local sharing and direct Receive require both devices to reach each other on
+  the same LAN (firewalls, VPNs, or router isolation may block connections).
 
-## Development tests
+## Build from source
+
+**Windows packages** (x64, Inno Setup 6 required for installer):
+
+```powershell
+python -m pip install -r requirements-windows.txt
+.\packaging\windows\build.ps1 -Target all -Version 1.2.3
+```
+
+Outputs are written to `dist/`. Use `-Target portable` to skip Inno Setup.
+Release builds in CI also compile `native/clipqr-rtc` with Go `1.26.12` from
+source before packaging (`clipqr_receive/bin/clipqr-rtc.exe` remains committed
+for local source runs and tests).
+
+**GNOME Shell extension zip:**
+
+```bash
+gnome-extensions pack --force --extra-source=vendor --extra-source=resources .
+```
+
+**Tests:**
 
 ```bash
 python3 -B -m unittest discover -s tests -v
 node --experimental-vm-modules --test tests/test_gnome_online.mjs
+node --test tests/test_receive_mobile.mjs
+uv run --no-project --isolated --with-requirements signaling/requirements.txt \
+  python -B -m unittest discover -s signaling/tests -v
 ```
 
-Use `py -3` in place of `python3` on Windows if needed. These tests run offline; the Node suite replaces GNOME APIs with test doubles.
+Use `py -3` instead of `python3` on Windows if needed. All tests run offline
+and do not contact the live Receive server.
+
+## Documentation
+
+- [docs/usage.md](docs/usage.md) — detailed platform setup and usage
+- [docs/internet-sharing.md](docs/internet-sharing.md) — upload hosts, limits, and retention
+- [docs/verify.md](docs/verify.md) — server privacy audit, file verification, image status, and manual deploy
+- [docs/receive-security.md](docs/receive-security.md) — Receive self-hosting, threat model, and troubleshooting
+- [docs/receive-protocol-v2.md](docs/receive-protocol-v2.md) — Receive v2 wire contract and RelayCipher spec
+- [signaling/README.md](signaling/README.md) — running the signaling/relay server
+- [deploy/azure/README.md](deploy/azure/README.md) — digest-pinned Azure Container Apps updates
+- [CHANGELOG.md](CHANGELOG.md) — summary of recent Receive, security, and performance changes
+- [LICENSE](LICENSE) — project license
