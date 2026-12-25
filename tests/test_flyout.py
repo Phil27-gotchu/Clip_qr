@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import clipqr_gui as gui
+from tk_pump import pump_tk
 
 
 def descendants_with_text(widget, *texts):
@@ -52,6 +53,11 @@ class FlyoutTests(unittest.TestCase):
         self.errors = []
         self.widget.report_callback_exception = lambda *args: self.errors.append(args)
         self.addCleanup(self._shutdown)
+        # These cases cover the Windows/Linux chooser. Mac tray open shows the
+        # clipboard QR immediately, which is covered by test_macos_panel.
+        platform = patch.object(gui.sys, "platform", "win32")
+        platform.start()
+        self.addCleanup(platform.stop)
 
     def _shutdown(self):
         try:
@@ -63,14 +69,24 @@ class FlyoutTests(unittest.TestCase):
     def pump_until(self, predicate, timeout=5):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            self.widget.update()
+            pump_tk(self.widget)
             if predicate():
                 self.assertEqual(self.errors, [])
                 return
             time.sleep(.01)
-        self.widget.update()
+        pump_tk(self.widget)
         self.assertEqual(self.errors, [])
-        self.fail("condition did not become true before timeout")
+        status = self.widget._status_text
+        try:
+            label = getattr(self.widget, "_status", None)
+            if label is not None and label.winfo_exists():
+                status = label.cget("text")
+        except tk.TclError:
+            pass
+        self.fail(
+            "condition did not become true before timeout; "
+            f"share.url={self.widget.share.url!r}; view={self.widget.view!r}; status={status!r}"
+        )
 
     def test_empty_clipboard_reason_and_refresh(self):
         self.widget.show_popup()
@@ -94,17 +110,17 @@ class FlyoutTests(unittest.TestCase):
             with self.subTest(dpi=dpi):
                 w.set_dpi(dpi)
                 w.show_popup()
-                w.update()
+                pump_tk(w)
                 self.assertEqual([a["text"] for a in w.action_buttons],
                                  ["Clipboard", "Local file", "Web link", "Wi-Fi network"])
                 self.assertEqual(w.winfo_width(), w.ui.px(300))
                 self.assertLessEqual(abs(w.winfo_height() - w.ui.px(276)), 4)
                 w.show_link()
-                w.update()
+                pump_tk(w)
                 self.assertLessEqual(abs(w.winfo_height() - w.ui.px(246)), 4)
                 w.link_var.set("https://example.com/")
                 w.create_link()
-                w.update()
+                pump_tk(w)
                 self.assertLessEqual(abs(w.winfo_height() - w.ui.px(317)), 4)
                 for label in ("Copy QR code", "Save PNG"):
                     action = descendants_with_text(w, label)[0]
@@ -122,7 +138,7 @@ class FlyoutTests(unittest.TestCase):
         self.widget.link_var.set("not a URL")
         create = descendants_with_text(self.widget, "Create QR code")[0]
         create.invoke()
-        self.widget.update()
+        pump_tk(self.widget)
         self.assertEqual(self.widget.view, "link")
         self.assertIn("http://", self.widget._status.cget("text"))
 

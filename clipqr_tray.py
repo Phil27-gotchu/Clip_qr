@@ -3,6 +3,7 @@
 import argparse
 import ctypes
 import queue
+import subprocess
 import sys
 import threading
 
@@ -39,6 +40,12 @@ _MASK = (
 )
 
 def _light_taskbar():
+    if sys.platform == "darwin":
+        try:
+            from clipqr_style import _macos_light_appearance
+            return _macos_light_appearance()
+        except (ImportError, OSError):
+            return True
     if sys.platform != "win32":
         return True
     try:
@@ -50,8 +57,38 @@ def _light_taskbar():
         return True
 
 
+def _macos_menu_bar_height():
+    try:
+        proc = subprocess.run(
+            ["osascript", "-l", "JavaScript", "-e",
+             'ObjC.import("AppKit");'
+             "var s=$.NSScreen.mainScreen;"
+             "var f=s.frame; var v=s.visibleFrame;"
+             "String(Math.round(f.size.height - v.size.height - (v.origin.y - f.origin.y)));"],
+            check=False, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=4, text=True)
+        value = int((proc.stdout or "").strip())
+        if 16 <= value <= 80:
+            return value
+    except (OSError, ValueError, TypeError):
+        pass
+    return 28
+
+
+def _macos_work_area(root):
+    try:
+        width = int(root.winfo_screenwidth())
+        height = int(root.winfo_screenheight())
+    except Exception:
+        return None
+    top = _macos_menu_bar_height()
+    return 0, top, width, height
+
+
 def _work_area(root, icon_rect=None, event_point=None):
-    """Windows work area for the monitor containing the tray icon/activation."""
+    """Monitor work area for the tray/menu-bar icon."""
+    if sys.platform == "darwin":
+        return _macos_work_area(root)
     if sys.platform != "win32":
         return None
     point = POINT()
@@ -78,7 +115,14 @@ def _work_area(root, icon_rect=None, event_point=None):
     return r.left, r.top, r.right, r.bottom
 
 
-def _monitor_dpi(icon_rect=None, event_point=None):
+def _monitor_dpi(icon_rect=None, event_point=None, root=None):
+    if sys.platform == "darwin":
+        try:
+            if root is not None:
+                return max(48, round(float(root.winfo_fpixels("1i"))))
+        except Exception:
+            return 96
+        return 96
     if sys.platform != "win32":
         return 96
     try:
@@ -246,7 +290,16 @@ class TrayHost:
         if area:
             left, top, right, bottom = area
             gap = max(1, round(9 * self._dpi / 96))
-            if self._icon_rect:
+            if sys.platform == "darwin":
+                # Menu-bar panel opens downward, like the GNOME top bar.
+                if self._icon_rect:
+                    il, it, ir, ib = self._icon_rect
+                    x = (il + ir - width) // 2
+                    y = ib + gap
+                else:
+                    x = right - width - gap
+                    y = top + gap
+            elif self._icon_rect:
                 il, it, ir, ib = self._icon_rect
                 x = (il + ir - width) // 2
                 y = it - gap - height
@@ -288,14 +341,28 @@ class TrayHost:
 
     def start(self):
         self._icon = self._create_icon()
+        if sys.platform == "darwin":
+            # NSApplication must stay on the main thread. Tk already owns that
+            # loop, so attach the menu-bar item without a background NSApp.run().
+            # Default pystray setup sets visible=True on a helper thread.
+            # Keep that off the helper thread; the next line shows the icon here.
+            self._icon.run_detached(setup=lambda icon: None)
+            try:
+                self._icon.visible = True
+            except Exception:
+                pass
+            _macos_hide_dock()
+            return
         self._thread = threading.Thread(target=self._icon.run, daemon=True)
         self._thread.start()
 
     def _create_icon(self):
         """Create the pystray icon without starting its event loop."""
         import pystray
+        # macOS pystray shows the menu on click, so Show stays available there.
+        show_visible = sys.platform == "darwin"
         menu = pystray.Menu(
-            pystray.MenuItem("Show", self._show, default=True, visible=False),
+            pystray.MenuItem("Show", self._show, default=True, visible=show_visible),
             pystray.MenuItem("Quit", self._quit),
         )
         return pystray.Icon("ClipQR", icon_image(64, _light_taskbar()), "ClipQR", menu)
@@ -328,7 +395,7 @@ class TrayHost:
                     continue
                 self._icon_rect, self._event_point = value or (None, None)
                 self._work_area = _work_area(self.root, self._icon_rect, self._event_point)
-                self._dpi = _monitor_dpi(self._icon_rect, self._event_point)
+                self._dpi = _monitor_dpi(self._icon_rect, self._event_point, self.root)
                 setter = getattr(self.widget, "set_dpi", None)
                 if setter:
                     setter(self._dpi)
@@ -341,6 +408,8 @@ class TrayHost:
                 _round_windows_corners(self.root)
                 self._position_popup(self._work_area)
                 self.root.focus_force()
+                if sys.platform == "darwin":
+                    _macos_hide_dock()
             elif action == "active":
                 if value == self._active:
                     continue
@@ -351,6 +420,11 @@ class TrayHost:
             elif action == "quit":
                 self.stop()
                 self.widget.shutdown()
+                if sys.platform == "darwin":
+                    try:
+                        self.root.quit()
+                    except Exception:
+                        pass
                 return
         if not self._stopping:
             self._drain_after = self.root.after(40, self._drain)
@@ -372,7 +446,28 @@ class TrayHost:
             except queue.Empty:
                 break
         if self._icon is not None:
-            self._icon.stop()
+            if sys.platform == "darwin":
+                try:
+                    self._icon.stop()
+                except Exception:
+                    pass
+                try:
+                    self._icon.visible = False
+                except Exception:
+                    pass
+            else:
+                self._icon.stop()
+
+
+def _macos_hide_dock():
+    """Keep ClipQR in the menu bar without a Dock icon when AppKit is available."""
+    try:
+        from AppKit import NSApplication, NSApplicationActivationPolicyAccessory
+        NSApplication.sharedApplication().setActivationPolicy_(
+            NSApplicationActivationPolicyAccessory)
+    except Exception:
+        # Packaged apps set LSUIElement in Info.plist; source runs still work with a Dock icon.
+        pass
 
 
 def main(argv=None):
@@ -406,7 +501,8 @@ def main(argv=None):
                     shown = item.visible(icon) if callable(item.visible) else item.visible
                     if shown:
                         visible_items.append(item.text)
-                if visible_items != ["Quit"]:
+                expected = ["Show", "Quit"] if sys.platform == "darwin" else ["Quit"]
+                if visible_items != expected:
                     raise RuntimeError(f"Unexpected visible tray menu entries: {visible_items!r}")
                 icon()
                 if host._actions.get_nowait() != ("show", (None, None)):
@@ -423,11 +519,17 @@ def main(argv=None):
             return 1
     _enable_per_monitor_dpi()
     from clipqr_gui import ClipQRWidget
+    # Tk must create NSApplication first. AppKit before Tk crashes on macOS 26
+    # with -[NSApplication macOSVersion]: unrecognized selector.
     widget = ClipQRWidget(tray=True)
+    if sys.platform == "darwin":
+        _macos_hide_dock()
     host = TrayHost(widget)
     widget.on_activity = host.set_active
     host.start()
     widget.mainloop()
+    if sys.platform == "darwin":
+        host.stop()
     return 0
 
 

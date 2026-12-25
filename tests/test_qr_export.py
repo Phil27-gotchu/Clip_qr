@@ -64,7 +64,8 @@ class ClipboardTests(unittest.TestCase):
         user.OpenClipboard.return_value = 1
         user.EmptyClipboard.return_value = 1
         user.SetClipboardData.return_value = 123
-        with patch.object(ctypes, "WinDLL", side_effect=[kernel, user], create=True):
+        with patch.object(clipqr_qr.sys, "platform", "win32"), \
+             patch.object(ctypes, "WinDLL", side_effect=[kernel, user], create=True):
             clipqr_qr.copy_qr_image(Image.new("RGB", (1, 1)), 55)
         user.SetClipboardData.assert_called_once_with(8, 123)
         kernel.GlobalFree.assert_not_called()
@@ -78,7 +79,8 @@ class ClipboardTests(unittest.TestCase):
         kernel.GlobalAlloc.return_value = 123
         kernel.GlobalLock.return_value = ctypes.addressof(buffer)
         user.OpenClipboard.return_value = 0
-        with patch.object(ctypes, "WinDLL", side_effect=[kernel, user], create=True), \
+        with patch.object(clipqr_qr.sys, "platform", "win32"), \
+             patch.object(ctypes, "WinDLL", side_effect=[kernel, user], create=True), \
                 patch("clipqr_qr.time.sleep"):
             with self.assertRaises(OSError):
                 clipqr_qr.copy_qr_image(Image.new("RGB", (1, 1)), 55)

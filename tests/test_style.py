@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from clipqr_style import (FlyoutStyle, _DARK, _LIGHT, _contrast_accent,
                           _contrast_ratio)
+from tk_pump import pump_tk
 
 
 def display_missing(error):
@@ -44,7 +45,7 @@ class FlyoutStyleTests(unittest.TestCase):
                 row = ui.row(frame, "Copy link", "copy", lambda: None, "Ready")
                 row.pack(fill="x")
                 frame.pack()
-                self.root.update()
+                pump_tk(self.root)
                 self.assertEqual(button.cget("text"), "Continue")
                 self.assertEqual(int(float(header.cget("height"))), ui.px(26))
                 self.assertEqual(row.winfo_width(), ui.px(270))
@@ -73,15 +74,15 @@ class FlyoutStyleTests(unittest.TestCase):
         disabled = ui.row(self.root, "Disabled", None, lambda: calls.append("bad"), disabled=True)
         for widget in (button, row, disabled):
             widget.pack()
-        self.root.update()
+        pump_tk(self.root)
         button.invoke()
         row.focus_force()
-        self.root.update()
+        pump_tk(self.root)
         row.event_generate("<Return>")
         disabled.focus_force()
-        self.root.update()
+        pump_tk(self.root)
         disabled.event_generate("<Return>")
-        self.root.update()
+        pump_tk(self.root)
         self.assertEqual(calls, ["button", "row"])
 
     def test_action_state_detail_mouse_and_fixed_geometry(self):
@@ -90,12 +91,12 @@ class FlyoutStyleTests(unittest.TestCase):
         row = ui.row(self.root, "Clipboard", "clipboard",
                      lambda: calls.append("row"))
         row.pack(fill="x")
-        self.root.update()
+        pump_tk(self.root)
         self.assertEqual(row.cget("text"), "Clipboard")
         self.assertEqual(row.cget("detail"), "")
         self.assertEqual(row.winfo_height(), ui.px(32))
         row.configure(detail="Copied")
-        self.root.update()
+        pump_tk(self.root)
         self.assertEqual(row["detail"], "Copied")
         self.assertEqual(row.winfo_height(), ui.px(43))
         row.event_generate("<Button-1>", x=ui.px(8), y=ui.px(21))
@@ -106,11 +107,11 @@ class FlyoutStyleTests(unittest.TestCase):
         self.assertEqual(calls, ["row"])
         before = row.winfo_height()
         row.focus_force()
-        self.root.update()
+        pump_tk(self.root)
         self.assertEqual(row.winfo_height(), before, "focus ring must not resize action")
         button = ui.button(self.root, "Save", lambda: None, icon="save")
         button.pack()
-        self.root.update()
+        pump_tk(self.root)
         self.assertEqual(button.winfo_height(), ui.px(33))
         self.assertGreater(button.winfo_width(), ui.px(20))
 
@@ -120,7 +121,7 @@ class FlyoutStyleTests(unittest.TestCase):
         container.pack()
         container.pack_propagate(False)
         header = ui.header(container, lambda: None, lambda: None)
-        self.root.update()
+        pump_tk(self.root)
         badge = header.winfo_children()[0]
         self.assertEqual(int(float(badge.cget("width"))), ui.px(26))
         badge._draw()
@@ -146,19 +147,19 @@ class FlyoutStyleTests(unittest.TestCase):
                      disabled=True)
         primary.pack()
         row.pack()
-        self.root.update()
+        pump_tk(self.root)
         height = primary.winfo_height()
         primary.focus_force()
-        self.root.update()
+        pump_tk(self.root)
         self.assertTrue(primary.focused)
         self.assertEqual(primary.winfo_height(), height)
         self.assertEqual(row.cget("takefocus"), "0")
         row.configure(state="normal")
-        self.root.update()
+        pump_tk(self.root)
         self.assertEqual(row.cget("takefocus"), "1")
         self.assertEqual(row.base_fill, ui.colors["card"])
         row.focus_force()
-        self.root.update()
+        pump_tk(self.root)
         self.assertTrue(row.focused)
 
 

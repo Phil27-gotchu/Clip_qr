@@ -22,21 +22,27 @@ CLIPQR_LOADER.exec_module(clipqr)
 class CurrentNetworkTests(unittest.TestCase):
     def test_supported_personal_and_open_security(self):
         for auth, expected in ((1, "nopass"), (2, "WEP"), (4, "WPA"), (7, "WPA"), (9, "WPA"), (10, "nopass")):
-            with self.subTest(auth=auth), patch.object(wifi, "_windows_connection", return_value=("Test", auth << 16)):
+            with self.subTest(auth=auth), \
+                 patch.object(wifi.sys, "platform", "win32"), \
+                 patch.object(wifi, "_windows_connection", return_value=("Test", auth << 16)):
                 self.assertEqual(wifi.current_network(), ("Test", expected, None))
 
     def test_wep_cipher_with_open_auth(self):
-        with patch.object(wifi, "_windows_connection", return_value=("Legacy", (1 << 16) | 1)):
+        with patch.object(wifi.sys, "platform", "win32"), \
+             patch.object(wifi, "_windows_connection", return_value=("Legacy", (1 << 16) | 1)):
             self.assertEqual(wifi.current_network(), ("Legacy", "WEP", None))
 
     def test_enterprise_and_unsupported_networks_require_manual_details(self):
         for auth in (3, 6, 8, 11, 42):
-            with self.subTest(auth=auth), patch.object(wifi, "_windows_connection", return_value=("Corp", auth << 16)):
+            with self.subTest(auth=auth), \
+                 patch.object(wifi.sys, "platform", "win32"), \
+                 patch.object(wifi, "_windows_connection", return_value=("Corp", auth << 16)):
                 with self.assertRaisesRegex(ValueError, "manual|Unsupported"):
                     wifi.current_network()
 
     def test_no_connection_error_passes_through(self):
-        with patch.object(wifi, "_windows_connection", side_effect=ValueError("not connected")):
+        with patch.object(wifi.sys, "platform", "win32"), \
+             patch.object(wifi, "_windows_connection", side_effect=ValueError("not connected")):
             with self.assertRaisesRegex(ValueError, "not connected"):
                 wifi.current_network()
 
@@ -98,9 +104,9 @@ class CurrentNetworkTests(unittest.TestCase):
 
     def test_authentication_algorithm_mapping(self):
         for auth, expected in ((8, "enterprise"), (9, "WPA"), (10, "nopass"), (11, "enterprise")):
-            with self.subTest(auth=auth), patch.object(
-                wifi, "_windows_connection", return_value=("Test", auth << 16)
-            ):
+            with self.subTest(auth=auth), \
+                 patch.object(wifi.sys, "platform", "win32"), \
+                 patch.object(wifi, "_windows_connection", return_value=("Test", auth << 16)):
                 if expected == "enterprise":
                     with self.assertRaisesRegex(ValueError, "Enterprise"):
                         wifi.current_network()
