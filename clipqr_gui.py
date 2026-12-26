@@ -748,7 +748,7 @@ class ClipQRWidget(tk.Tk):
         if value:
             self.clipboard_clear()
             self.clipboard_append(value)
-            self._status.configure(text="Link copied.")
+            self._set_status("Link copied.")
 
     def show_wifi(self) -> None:
         self._popup_hidden = False

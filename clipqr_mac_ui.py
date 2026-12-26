@@ -100,11 +100,16 @@ def _photo(image, master):
 
 def _pil_font(ui, size, bold=False):
     from PIL import ImageFont
-    path = "/System/Library/Fonts/SFNS.ttf"
+    px_size = ui.px(size)
+    for path in ("/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/Helvetica.ttc"):
+        try:
+            return ImageFont.truetype(path, px_size)
+        except OSError:
+            continue
     try:
-        return ImageFont.truetype(path, ui.px(size))
-    except OSError:
-        return ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", ui.px(size))
+        return ImageFont.load_default(size=px_size)
+    except TypeError:
+        return ImageFont.load_default()
 
 
 def _draw_centered_label(image, text, fill, ui):

@@ -10,6 +10,15 @@ On GNOME, use the Shell extension. On Windows, use the tray app, standalone laun
 
 ClipQR shares one regular file at a time. Local sharing supports up to 200 MiB. Internet sharing supports up to 2 GB, subject to the [upload hosts' limits](#internet-sharing).
 
+## Quick install by platform
+
+| Platform | Recommended install | Notes |
+| --- | --- | --- |
+| **Linux — Fedora / GNOME** | `gnome-extensions install --force ./clipqr@phil27-gotchu.shell-extension.zip` then `gnome-extensions enable clipqr@phil27-gotchu` | GNOME Shell 45–51; log out & back in on Wayland. Needs `nmcli` for Wi-Fi and `curl` for internet sharing. See [GNOME Shell extension](#gnome-shell-extension). |
+| **Linux — Other desktops** (KDE, XFCE, Arch, Hyprland, Sway) | Install `python3`, `wl-clipboard` (Wayland) or `xclip` (X11), then run `python3 ./clipqr` or `install -m 755 ./clipqr ~/.local/bin/clipqr` | Terminal QR CLI; `nmcli` needed for `--wifi`. See [Other Linux desktops](#other-linux-desktops). |
+| **Windows (10 / 11)** | Download `ClipQR-Setup-*-x64.exe` (or Portable/Standalone) from [Releases](https://github.com/Phil27-gotchu/clip_qr/releases), or run from source with `python -m pip install -r requirements-windows.txt && python .\clipqr_tray.py` | Tray app, standalone GUI, and CLI. See [Windows](#windows). |
+| **macOS (Apple Silicon)** | Download `ClipQR-<version>-arm64.dmg` and drag **ClipQR** to Applications, or run from source with `requirements-macos.txt` + `python3 ./clipqr_tray.py` | Unsigned test `.dmg` (use Finder → **Open** on first launch). Homebrew Python requires a `.venv`. See [macOS](#macos). |
+
 ## GNOME Shell extension
 
 ### Requirements
@@ -266,16 +275,24 @@ Later releases require a new `vX.Y.Z` tag. Ordinary merges, PR updates and manua
 
 ## macOS
 
-macOS has a menu-bar app and the existing CLI. The GNOME Shell extension does not run on macOS. First packaged builds are unsigned Apple Silicon `.dmg` files.
+macOS has a menu-bar app and the standalone `clipqr` CLI. The GNOME Shell extension does not run on macOS. Initial packaged builds are unsigned Apple Silicon (`.dmg`) builds.
 
-### Requirements
+### Install (Packaged App)
 
-- For the packaged app, download the `.dmg` from a Mac CI artifact or a later release. For source use, install Python 3 with Tk from https://www.python.org/downloads/ or with Homebrew: `brew install python-tk`. Homebrew Python 3.12 and later need the matching `python-tk@3.x` formula if `import tkinter` fails.
-- Clipboard text uses the built-in `pbpaste` command.
-- A copied file uses the built-in `osascript` pasteboard tools.
-- The source menu-bar app also needs Pillow, pystray, and Cocoa support from `requirements-macos.txt`.
+1. Download `ClipQR-<version>-arm64.dmg` from a Mac CI artifact (or a release when published) and open it.
+2. Drag **ClipQR** to **Applications**.
+3. Open **ClipQR**. Because the first test builds are unsigned, if Gatekeeper warns you, right-click the app in Finder and choose **Open**, or go to **System Settings → Privacy & Security → Open Anyway**.
+4. Click the QR icon in the top menu bar (there is no Dock icon).
 
-Confirm the tools:
+### Install & Run from Source (Menu-bar App)
+
+#### Requirements
+
+- Python 3 with Tk: install from https://www.python.org/downloads/ or with Homebrew (`brew install python-tk`; Homebrew Python 3.12+ needs the matching `python-tk@3.x` formula if `import tkinter` fails).
+- Built-in macOS tools: `pbpaste` (clipboard text) and `osascript` (copied files and copying QR images).
+- Python packages from `requirements-macos.txt` (Pillow, `pystray`, PyInstaller, and `pyobjc-framework-Cocoa`).
+
+Verify the prerequisites:
 
 ```bash
 python3 --version
@@ -283,42 +300,37 @@ python3 -c "import tkinter; print(tkinter.TkVersion)"
 which pbpaste osascript
 ```
 
-### Menu-bar app
+#### Launch
 
-1. Download `ClipQR-<version>-arm64.dmg` and open it.
-2. Drag **ClipQR** to Applications if you want to keep it.
-3. Open ClipQR. The first unsigned build may need **Open** in Finder after Gatekeeper warns you, or **Privacy & Security → Open Anyway**.
-4. Click the QR icon in the top menu bar. There is no Dock icon.
+- **python.org Python:**
 
-Opening the panel reads the clipboard and shows the QR immediately. Copy a single file to share it on the same Wi-Fi. Close the panel to stop that local share.
+  ```bash
+  python3 -m pip install -r requirements-macos.txt
+  python3 ./clipqr_tray.py
+  ```
+
+- **Homebrew Python** (requires a virtual environment due to `externally-managed-environment`):
+
+  ```bash
+  python3 -m venv .venv
+  source .venv/bin/activate
+  python3 -m pip install -r requirements-macos.txt
+  python3 ./clipqr_tray.py
+  ```
+
+### Menu-bar Usage
+
+Opening the menu-bar panel reads the clipboard and shows the QR immediately. Copy a single file in Finder (`Command-C`) to share it on the same Wi-Fi; close the panel to stop that local share.
 
 - Choose **Local file** to pick one file, then **Local network** or **Internet**.
 - Choose **Wi-Fi network** to detect the current SSID. Type the password yourself; ClipQR does not read Keychain.
 - Use **Copy QR code** to copy the QR as an image.
 
-If a phone cannot open a local file link, allow incoming connections if macOS Firewall asks, and keep both devices on the same Wi-Fi.
+If a phone cannot open a local file link, allow incoming connections if macOS Firewall prompts, and keep both devices on the same Wi-Fi.
 
-From source, install the Mac dependencies first.
+### Standalone CLI
 
-python.org Python:
-
-```bash
-python3 -m pip install -r requirements-macos.txt
-python3 ./clipqr_tray.py
-```
-
-Homebrew Python refuses a system-wide `pip install` with `externally-managed-environment`. Use a virtual environment:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python3 -m pip install -r requirements-macos.txt
-python3 ./clipqr_tray.py
-```
-
-### Existing CLI
-
-The command-line interface remains available in Terminal:
+The CLI works in Terminal without installing `requirements-macos.txt`:
 
 ```bash
 python3 ./clipqr
@@ -329,34 +341,30 @@ python3 ./clipqr ./document.pdf
 python3 ./clipqr --online ./document.pdf
 ```
 
-`python3 ./clipqr` with no arguments reads the clipboard. If Finder copied one file, ClipQR shares that file. Otherwise it makes a QR of the clipboard text.
+- With no arguments, `clipqr` reads the clipboard (a single copied file from Finder is shared locally; otherwise clipboard text becomes a QR).
+- Leave the command running while sharing a file locally, and press `Ctrl+C` to stop.
+- `python3 ./clipqr --wifi` requires NetworkManager (`nmcli`), which macOS does not include—use the menu-bar panel's Wi-Fi control instead.
+- If macOS asks whether Terminal or Python can accept incoming connections, allow it for local sharing.
 
-`python3 ./clipqr --wifi` needs NetworkManager (`nmcli`). macOS does not include `nmcli`, so use the menu-bar panel's Wi-Fi control instead.
-
-To copy a file, select it in Finder and press Command-C. Then run `python3 ./clipqr`. Leave the command running, scan the terminal QR from a phone on the same Wi-Fi, and press Ctrl+C to stop sharing. The printed link downloads the file with its original name.
-
-If macOS asks whether Terminal or Python can accept incoming connections, allow it for local sharing. Use `python3 ./clipqr --online ./document.pdf` to share over the internet, or run `python3 ./clipqr --online` after copying one file.
-
-You can also copy `clipqr` onto your `PATH`:
+To install `clipqr` onto your `PATH`:
 
 ```bash
+# Intel or python.org PATH:
 install -m 755 ./clipqr /usr/local/bin/clipqr
-clipqr
-clipqr --file ~/document.pdf
+# Apple Silicon Homebrew PATH:
+install -m 755 ./clipqr /opt/homebrew/bin/clipqr
 ```
 
-On Apple Silicon with Homebrew, `/opt/homebrew/bin` is the usual PATH folder instead of `/usr/local/bin`.
-
-If clipboard reading fails, pass the text or file yourself:
+If clipboard reading fails, pass the text or file directly:
 
 ```bash
 python3 ./clipqr --text "hello from Mac"
 python3 ./clipqr --file ~/document.pdf
 ```
 
-### Build on a Mac
+### Build `.app` and `.dmg` on Mac
 
-On Apple Silicon, install the Mac dependencies first. python.org Python can use `python3 -m pip install -r requirements-macos.txt`. Homebrew Python needs the same virtual environment as the source menu-bar app:
+On Apple Silicon (`arm64`), install the Mac dependencies (using a virtual environment on Homebrew Python) and run the build script:
 
 ```bash
 python3 -m venv .venv
@@ -366,7 +374,7 @@ chmod +x packaging/macos/build.sh
 ./packaging/macos/build.sh 1.2.3
 ```
 
-The unsigned `.app` and `.dmg` are written to `dist`. Notarization, Intel builds, and a public release wait until the Mac checklist has been tried on a real Mac.
+The unsigned `.app` and `.dmg` are written to `dist/`. Notarization, Intel builds, and public releases wait until the Mac checklist has been verified on a real Mac.
 
 ### Real Mac checklist
 
