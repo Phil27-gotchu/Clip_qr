@@ -21,7 +21,7 @@ async function loadExtension({clipboard, exports = ['Indicator'], mocks = {}} = 
     [`${shell}/extensions/extension.js`]: {Extension: class {}, gettext: text => text},
     [`${shell}/misc/config.js`]: {},
     [`${shell}/ui/main.js`]: {},
-    [`${shell}/ui/panelMenu.js`]: {Button: class {}},
+    [`${shell}/ui/panelMenu.js`]: {Button: class { destroy() {} }},
     [`${shell}/ui/popupMenu.js`]: {},
     './vendor/qrcode.js': {default: {}},
     ...mocks,
@@ -73,6 +73,32 @@ test('opening the clipboard view sends a copied file to LAN sharing', async () =
   assert.equal(shares.length, 1);
   assert.equal(shares[0][0].uri, uri);
   assert.ok(!shares[0][1], 'opening the clipboard must not opt in to an online upload');
+});
+
+test('destroy removes pending clipboard timeouts', async () => {
+  const removed = [];
+  const clipboard = {
+    get_mimetypes: () => ['x-special/gnome-copied-files'],
+    get_content: () => {},
+  };
+  const {Indicator} = await loadExtension({
+    clipboard,
+    mocks: {
+      'gi://GLib': {default: {
+        timeout_add: () => 42,
+        Source: {remove: id => removed.push(id)},
+      }},
+    },
+  });
+  const indicator = new Indicator();
+  indicator.menu = {isOpen: true};
+  indicator._viewGeneration = 0;
+  indicator._clipboardTimeouts = new Set();
+  indicator._showClipboardQr();
+  assert.deepEqual([...indicator._clipboardTimeouts], [42]);
+  indicator.destroy();
+  assert.deepEqual(removed, [42]);
+  assert.equal(indicator._clipboardTimeouts.size, 0);
 });
 
 test('GNOME only starts an online share after accepting its upload chooser', async () => {
@@ -412,17 +438,32 @@ function urandomFile(bytes, maxRead = bytes.length, onClose = () => {}) {
   return {
     read() {
       return {
-        read_bytes(count) {
+        read_bytes_async(count, _priority, _cancellable, callback) {
           const slice = bytes.slice(offset, offset + Math.min(count, maxRead));
           offset += slice.length;
-          return {
+          callback(this, {
             get_size: () => slice.length,
             get_data: () => slice,
-          };
+          });
+        },
+        read_bytes_finish(result) {
+          return result;
         },
         close: onClose,
       };
     },
+  };
+}
+
+function fakeIpSubprocess(stdout) {
+  return {
+    communicate_utf8_async(_cancellable, _callback, callback) {
+      callback(this, null);
+    },
+    communicate_utf8_finish() {
+      return [true, stdout];
+    },
+    get_successful: () => true,
   };
 }
 
@@ -440,10 +481,13 @@ function fakeShareMessage(method) {
     status: null,
     headers,
     body,
+    paused: false,
     get_method: () => method,
     set_status(code) { this.status = code; },
     get_response_headers: () => headers,
     get_response_body: () => body,
+    pause() { this.paused = true; },
+    unpause() { this.paused = false; },
   };
 }
 
@@ -464,7 +508,7 @@ test('GNOME shareToken reads 16 urandom bytes as lowercase hex, including short 
       }},
     },
   });
-  assert.equal(shareToken(), '000102030405060708090a0b0c0d0e0f');
+  assert.equal(await shareToken(), '000102030405060708090a0b0c0d0e0f');
   assert.equal(closed, true);
 });
 
@@ -481,7 +525,7 @@ test('GNOME shareToken closes the random stream and fails if it cannot read enou
       }},
     },
   });
-  assert.throws(shareToken, /Could not generate a share token/);
+  await assert.rejects(shareToken(), /Could not generate a share token/);
   assert.equal(closed, true);
 });
 
@@ -504,12 +548,7 @@ test('GNOME local share puts the 128-bit token in the URL and QR', async () => {
         },
         content_type_get_mime_type: value => value === 'text/plain' ? 'text/plain' : null,
         Subprocess: {
-          new() {
-            return {
-              communicate_utf8: () => [true, '2: wlan0    inet 192.168.1.20/24 brd 192.168.1.255 scope global wlan0\n'],
-              get_successful: () => true,
-            };
-          },
+          new: () => fakeIpSubprocess('2: wlan0    inet 192.168.1.20/24 brd 192.168.1.255 scope global wlan0\n'),
         },
         InetAddress: {new_from_string: ip => ip},
         InetSocketAddress: {new: (inet, port) => ({inet, port})},
@@ -533,16 +572,23 @@ test('GNOME local share puts the 128-bit token in the URL and QR', async () => {
   indicator._setStatus = text => shown.push(['status', text]);
   indicator._setUrl = text => shown.push(['url', text]);
   indicator._showQrText = text => shown.push(['qr', text]);
+  const info = {
+    get_file_type: () => 1,
+    get_size: () => 12,
+    get_display_name: () => 'secret sample.txt',
+    get_content_type: () => 'text/plain',
+  };
   const file = {
-    query_info() {
-      return {
-        get_file_type: () => 1,
-        get_size: () => 12,
-        get_display_name: () => 'secret sample.txt',
-        get_content_type: () => 'text/plain',
-      };
+    query_info_async(_attrs, _flags, _priority, _cancellable, callback) {
+      callback(this, info);
     },
-    load_bytes: () => [{payload: true}],
+    query_info_finish: result => result,
+    load_bytes_async(_cancellable, callback) {
+      callback(this, null);
+    },
+    load_bytes_finish() {
+      return [{payload: true}];
+    },
   };
 
   await indicator._startShare(file);
@@ -631,12 +677,7 @@ test('GNOME local share forces a download with the real filename', async () => {
         },
         content_type_get_mime_type: value => value === 'application/pdf' ? 'application/pdf' : null,
         Subprocess: {
-          new() {
-            return {
-              communicate_utf8: () => [true, '2: wlan0    inet 192.168.1.20/24 brd 192.168.1.255 scope global wlan0\n'],
-              get_successful: () => true,
-            };
-          },
+          new: () => fakeIpSubprocess('2: wlan0    inet 192.168.1.20/24 brd 192.168.1.255 scope global wlan0\n'),
         },
         InetAddress: {new_from_string: ip => ip},
         InetSocketAddress: {new: (inet, port) => ({inet, port})},
@@ -659,16 +700,23 @@ test('GNOME local share forces a download with the real filename', async () => {
   indicator._setStatus = () => {};
   indicator._setUrl = () => {};
   indicator._showQrText = () => {};
+  const info = {
+    get_file_type: () => 1,
+    get_size: () => 24,
+    get_display_name: () => 'report "final".pdf',
+    get_content_type: () => 'application/pdf',
+  };
   const file = {
-    query_info() {
-      return {
-        get_file_type: () => 1,
-        get_size: () => 24,
-        get_display_name: () => 'report "final".pdf',
-        get_content_type: () => 'application/pdf',
-      };
+    query_info_async(_attrs, _flags, _priority, _cancellable, callback) {
+      callback(this, info);
     },
-    load_bytes: () => [{payload: true}],
+    query_info_finish: result => result,
+    load_bytes_async(_cancellable, callback) {
+      callback(this, null);
+    },
+    load_bytes_finish() {
+      return [{payload: true}];
+    },
   };
 
   await indicator._startShare(file);

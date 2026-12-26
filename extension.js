@@ -68,43 +68,66 @@ function isPrivateLanIPv4(ip) {
 }
 
 function getLanIPv4() {
-  const proc = Gio.Subprocess.new(
-    ['ip', '-4', '-o', 'addr', 'show', 'scope', 'global'],
-    Gio.SubprocessFlags.STDOUT_PIPE,
-  );
-  const [, stdout] = proc.communicate_utf8(null, null);
-  if (!proc.get_successful() || !stdout)
-    return null;
-
-  const candidates = [];
-  for (const line of stdout.split('\n')) {
-    const match = line.match(/^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/);
-    if (!match)
-      continue;
-
-    const iface = match[1];
-    const ip = match[2];
-    if (SKIP_IFACE.test(iface) || ip.startsWith('127.') || ip.startsWith('169.254.'))
-      continue;
-    if (ip.startsWith('100.')) {
-      const second = Number.parseInt(ip.split('.')[1], 10);
-      if (second >= 64 && second <= 127)
-        continue;
+  return new Promise(resolve => {
+    let proc;
+    try {
+      proc = Gio.Subprocess.new(
+        ['ip', '-4', '-o', 'addr', 'show', 'scope', 'global'],
+        Gio.SubprocessFlags.STDOUT_PIPE,
+      );
+    } catch (_error) {
+      resolve(null);
+      return;
     }
 
-    let rank = 3;
-    if (WIFI_IFACE.test(iface))
-      rank = 0;
-    else if (ETHER_IFACE.test(iface))
-      rank = 1;
-    else if (isPrivateLanIPv4(ip))
-      rank = 2;
+    try {
+      proc.communicate_utf8_async(null, null, (subprocess, result) => {
+        let stdout;
+        try {
+          [, stdout] = subprocess.communicate_utf8_finish(result);
+        } catch (_error) {
+          resolve(null);
+          return;
+        }
+        if (!subprocess.get_successful() || !stdout) {
+          resolve(null);
+          return;
+        }
 
-    candidates.push({iface, ip, rank});
-  }
+        const candidates = [];
+        for (const line of stdout.split('\n')) {
+          const match = line.match(/^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/);
+          if (!match)
+            continue;
 
-  candidates.sort((a, b) => a.rank - b.rank);
-  return candidates[0]?.ip ?? null;
+          const iface = match[1];
+          const ip = match[2];
+          if (SKIP_IFACE.test(iface) || ip.startsWith('127.') || ip.startsWith('169.254.'))
+            continue;
+          if (ip.startsWith('100.')) {
+            const second = Number.parseInt(ip.split('.')[1], 10);
+            if (second >= 64 && second <= 127)
+              continue;
+          }
+
+          let rank = 3;
+          if (WIFI_IFACE.test(iface))
+            rank = 0;
+          else if (ETHER_IFACE.test(iface))
+            rank = 1;
+          else if (isPrivateLanIPv4(ip))
+            rank = 2;
+
+          candidates.push({iface, ip, rank});
+        }
+
+        candidates.sort((a, b) => a.rank - b.rank);
+        resolve(candidates[0]?.ip ?? null);
+      });
+    } catch (_error) {
+      resolve(null);
+    }
+  });
 }
 
 function randomToken() {
@@ -112,22 +135,63 @@ function randomToken() {
 }
 
 function shareToken() {
-  const bytes = new Uint8Array(SHARE_TOKEN_BYTES);
-  let offset = 0;
-  const stream = Gio.File.new_for_path('/dev/urandom').read(null);
-  try {
-    while (offset < SHARE_TOKEN_BYTES) {
-      const chunk = stream.read_bytes(SHARE_TOKEN_BYTES - offset, null);
-      const size = chunk.get_size();
-      if (!size)
-        throw new Error('Could not generate a share token.');
-      bytes.set(chunk.get_data().subarray(0, size), offset);
-      offset += size;
+  return new Promise((resolve, reject) => {
+    const bytes = new Uint8Array(SHARE_TOKEN_BYTES);
+    let offset = 0;
+    let stream;
+    try {
+      stream = Gio.File.new_for_path('/dev/urandom').read(null);
+    } catch (error) {
+      reject(error);
+      return;
     }
-  } finally {
-    stream.close(null);
-  }
-  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+
+    let settled = false;
+    const finish = error => {
+      if (settled)
+        return;
+      settled = true;
+      try {
+        stream.close(null);
+      } catch (_closeError) {
+        // ignore
+      }
+      if (error)
+        reject(error);
+      else
+        resolve(Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join(''));
+    };
+
+    const readNext = () => {
+      try {
+        stream.read_bytes_async(SHARE_TOKEN_BYTES - offset, GLib.PRIORITY_DEFAULT, null, (source, result) => {
+          let chunk;
+          try {
+            chunk = source.read_bytes_finish(result);
+          } catch (error) {
+            finish(error);
+            return;
+          }
+          const size = chunk.get_size();
+          if (!size) {
+            finish(new Error('Could not generate a share token.'));
+            return;
+          }
+          bytes.set(chunk.get_data().subarray(0, size), offset);
+          offset += size;
+          if (offset < SHARE_TOKEN_BYTES) {
+            readNext();
+            return;
+          }
+          finish(null);
+        });
+      } catch (error) {
+        finish(error);
+      }
+    };
+
+    readNext();
+  });
 }
 
 function encodeFilename(name) {
@@ -158,10 +222,10 @@ function shareContentDisposition(name) {
 
 class UploadFileError extends Error {}
 
-function queryUploadInfo(file, cancellable) {
+function queryFileInfo(file, attributes, cancellable) {
   return new Promise((resolve, reject) => {
     file.query_info_async(
-      UPLOAD_FILE_ATTRIBUTES, Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable,
+      attributes, Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable,
       (source, result) => {
         try {
           resolve(source.query_info_finish(result));
@@ -171,6 +235,10 @@ function queryUploadInfo(file, cancellable) {
       },
     );
   });
+}
+
+function queryUploadInfo(file, cancellable) {
+  return queryFileInfo(file, UPLOAD_FILE_ATTRIBUTES, cancellable);
 }
 
 async function checkUploadFile(file, original, cancellable) {
@@ -750,7 +818,7 @@ function parseClipboardFileUris(mime, text) {
   return uris.filter(uri => uri.startsWith('file:'));
 }
 
-function readClipboardContent(mime) {
+function readClipboardContent(mime, timeouts) {
   return new Promise(resolve => {
     let settled = false;
     let timeoutId = 0;
@@ -760,6 +828,7 @@ function readClipboardContent(mime) {
       settled = true;
       if (timeoutId) {
         GLib.Source.remove(timeoutId);
+        timeouts?.delete(timeoutId);
         timeoutId = 0;
       }
       resolve(text ?? '');
@@ -790,15 +859,17 @@ function readClipboardContent(mime) {
 
     if (!settled) {
       timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
+        timeouts?.delete(timeoutId);
         timeoutId = 0;
         finish('');
         return GLib.SOURCE_REMOVE;
       });
+      timeouts?.add(timeoutId);
     }
   });
 }
 
-async function readCopiedFileUris() {
+async function readCopiedFileUris(timeouts) {
   const clipboard = St.Clipboard.get_default();
   let offered = [];
   try {
@@ -811,7 +882,7 @@ async function readCopiedFileUris() {
     .filter(mime => offered.includes(mime));
 
   for (const mime of wanted) {
-    const text = await readClipboardContent(mime);
+    const text = await readClipboardContent(mime, timeouts);
     const uris = parseClipboardFileUris(mime, text);
     if (uris.length)
       return uris;
@@ -918,6 +989,8 @@ const Indicator = GObject.registerClass(
       this._ShellQrCode = null;
       this._shellQrProbe = null;
       this._tempFile = null;
+      this._tempWriteCancellable = null;
+      this._clipboardTimeouts = new Set();
       this._nativeQr = null;
       this._pickingFile = false;
       this._pickerAutoClose = false;
@@ -1027,6 +1100,8 @@ const Indicator = GObject.registerClass(
     }
 
     _clearTempFile() {
+      this._tempWriteCancellable?.cancel();
+      this._tempWriteCancellable = null;
       if (!this._tempFile)
         return;
 
@@ -1177,7 +1252,7 @@ const Indicator = GObject.registerClass(
       const current = () => !this._destroyed && this.menu.isOpen &&
         generation === this._viewGeneration && !this._share && !this._online &&
         !this._pickingFile && !this._wifi && !this._wifiBusy && !this._wifiFailed;
-      const uris = await readCopiedFileUris();
+      const uris = await readCopiedFileUris(this._clipboardTimeouts);
       if (!current())
         return;
 
@@ -1278,7 +1353,6 @@ const Indicator = GObject.registerClass(
             return;
           this._pickingFile = false;
           this._pickerAutoClose = false;
-          console.warn('ClipQR: file chooser failed:', error);
           this._showFileError(_('Could not open the file chooser.'));
         });
     }
@@ -1359,20 +1433,25 @@ const Indicator = GObject.registerClass(
       if (this._wifiBusy || this._wifi || this._wifiFailed)
         return;
 
+      const generation = this._viewGeneration;
+      const current = () => !this._destroyed && generation === this._viewGeneration;
+
       this._stopShare();
 
       let info;
       try {
-        info = file.query_info(
+        info = await queryFileInfo(
+          file,
           'standard::type,standard::size,standard::display-name,standard::content-type',
-          Gio.FileQueryInfoFlags.NONE,
           null,
         );
-      } catch (error) {
-        console.warn('ClipQR: could not read file info:', error);
-        this._showFileError(_('Could not read the selected file.'));
+      } catch (_error) {
+        if (current())
+          this._showFileError(_('Could not read the selected file.'));
         return;
       }
+      if (!current())
+        return;
 
       if (info.get_file_type() !== Gio.FileType.REGULAR) {
         this._showFileError(_('Choose a regular file to share.'));
@@ -1385,7 +1464,9 @@ const Indicator = GObject.registerClass(
         return;
       }
 
-      const ip = getLanIPv4();
+      const ip = await getLanIPv4();
+      if (!current())
+        return;
       if (!ip) {
         this._showFileError(_('No local Wi-Fi or LAN IPv4 address was found.'));
         return;
@@ -1395,12 +1476,14 @@ const Indicator = GObject.registerClass(
       const contentType = info.get_content_type();
       let token;
       try {
-        token = shareToken();
-      } catch (error) {
-        console.warn('ClipQR: could not generate a share token');
-        this._showFileError(_('Could not start the local file server.'));
+        token = await shareToken();
+      } catch (_error) {
+        if (current())
+          this._showFileError(_('Could not start the local file server.'));
         return;
       }
+      if (!current())
+        return;
       const requestPath = `/${token}`;
 
       const server = new Soup.Server();
@@ -1412,8 +1495,7 @@ const Indicator = GObject.registerClass(
         const inet = Gio.InetAddress.new_from_string(ip);
         const addr = Gio.InetSocketAddress.new(inet, 0);
         server.listen(addr, 0);
-      } catch (error) {
-        console.warn('ClipQR: could not start share server:', error);
+      } catch (_error) {
         try {
           server.disconnect();
         } catch (_e) {
@@ -1478,13 +1560,21 @@ const Indicator = GObject.registerClass(
         return;
       }
 
+      msg.pause();
       try {
-        const [bytes] = share.file.load_bytes(null);
-        msg.get_response_body().append_bytes(bytes);
-        msg.set_status(Soup.Status.OK, null);
-      } catch (error) {
-        console.warn('ClipQR: failed to read shared file:', error);
+        share.file.load_bytes_async(null, (source, result) => {
+          try {
+            const [bytes] = source.load_bytes_finish(result);
+            msg.get_response_body().append_bytes(bytes);
+            msg.set_status(Soup.Status.OK, null);
+          } catch (_error) {
+            msg.set_status(Soup.Status.INTERNAL_SERVER_ERROR, null);
+          }
+          msg.unpause();
+        });
+      } catch (_error) {
         msg.set_status(Soup.Status.INTERNAL_SERVER_ERROR, null);
+        msg.unpause();
       }
     }
 
@@ -1507,14 +1597,13 @@ const Indicator = GObject.registerClass(
 
         this._qrHost.add_child(this._nativeQr);
         this._qrHost.visible = true;
-      } catch (error) {
-        console.warn('ClipQR: native QR failed, falling back:', error);
+      } catch (_error) {
         this._clearNativeQr();
         this._showVendorQr(text);
       }
     }
 
-    _showVendorQr(text) {
+    async _showVendorQr(text) {
       let qrCode;
       try {
         qrCode = new QRCode({
@@ -1526,8 +1615,7 @@ const Indicator = GObject.registerClass(
           background: '#ffffff',
           ecl: 'M',
         });
-      } catch (error) {
-        console.warn('ClipQR: QR generation failed:', error);
+      } catch (_error) {
         this._tooBigItem.visible = true;
         return;
       }
@@ -1538,14 +1626,42 @@ const Indicator = GObject.registerClass(
       const [file, stream] = Gio.File.new_tmp('clipqrXXXXXX');
       stream.close(null);
       this._tempFile = file;
+      const cancellable = new Gio.Cancellable();
+      this._tempWriteCancellable = cancellable;
+      const revision = this._qrRevision;
 
-      file.replace_contents(
-        new TextEncoder().encode(qrCode.svg()),
-        null,
-        false,
-        Gio.FileCreateFlags.NONE,
-        null,
-      );
+      try {
+        await new Promise((resolve, reject) => {
+          file.replace_contents_async(
+            new TextEncoder().encode(qrCode.svg()),
+            null,
+            false,
+            Gio.FileCreateFlags.NONE,
+            cancellable,
+            (source, result) => {
+              try {
+                source.replace_contents_finish(result);
+                resolve();
+              } catch (error) {
+                reject(error);
+              }
+            },
+          );
+        });
+      } catch (_error) {
+        const cancelled = cancellable.is_cancelled();
+        if (this._tempFile === file)
+          this._clearTempFile();
+        if (!cancelled && !this._destroyed && revision === this._qrRevision)
+          this._tooBigItem.visible = true;
+        return;
+      } finally {
+        if (this._tempWriteCancellable === cancellable)
+          this._tempWriteCancellable = null;
+      }
+
+      if (this._destroyed || revision !== this._qrRevision || this._tempFile !== file)
+        return;
 
       this._qrHost.set_style(`
         background-image: url(${file.get_uri()});
@@ -1565,6 +1681,9 @@ const Indicator = GObject.registerClass(
       }
       this._stopShare();
       this._stopOnlineShare();
+      for (const id of this._clipboardTimeouts)
+        GLib.Source.remove(id);
+      this._clipboardTimeouts.clear();
       this._clearTempFile();
       this._clearNativeQr();
       super.destroy();
