@@ -265,13 +265,13 @@ Use `-Target portable` to skip Inno Setup. Build outputs are written to `dist`.
 
 ### Release artifacts
 
-Merging [PR #5](https://github.com/Phil27-gotchu/Clip_qr/pull/5) into upstream `main` triggers the first Windows release, `v1.0.0`. After tests and packaging pass, the workflow creates the tag at the tested merge commit and publishes three files to [ClipQR Releases](https://github.com/Phil27-gotchu/clip_qr/releases):
+Pushing a `vX.Y.Z` tag runs the Windows tests and packaging workflow and publishes three files to [ClipQR Releases](https://github.com/Phil27-gotchu/clip_qr/releases):
 
-- `ClipQR-Setup-1.0.0-x64.exe` — per-user Inno Setup installer with optional startup.
-- `ClipQR-Standalone-1.0.0-x64.exe` — single executable with all dependencies embedded.
-- `ClipQR-Portable-1.0.0-x64.zip` — extract the whole folder and run `ClipQR.exe`.
+- `ClipQR-Setup-<version>-x64.exe` — per-user Inno Setup installer with optional startup.
+- `ClipQR-Standalone-<version>-x64.exe` — single executable with all dependencies embedded.
+- `ClipQR-Portable-<version>-x64.zip` — extract the whole folder and run `ClipQR.exe`.
 
-Later releases require a new `vX.Y.Z` tag. Ordinary merges, PR updates and manual builds do not publish releases.
+Ordinary merges, PR updates, and manual workflow runs do not publish releases.
 
 ## macOS
 
