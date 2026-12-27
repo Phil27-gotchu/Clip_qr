@@ -250,38 +250,52 @@ def run_audit(idle_seconds: int = 60) -> list[tuple[str, str, str, str, str]]:
 
     # PERF-01 & PERF-05: Idle CPU, memory stability, and thread count over idle_seconds
     idle_code = (
-        "import sys, time; sys.path.insert(0, '.'); "
+        "import json, sys, time; sys.path.insert(0, '.'); "
         "import clipqr_gui as gui; "
         "w = gui.ClipQRWidget(tray=True); "
-        "w.after(int(sys.argv[1]) * 1000, w.shutdown); "
+        "stats = {}; "
+        "def mark_start(): "
+        "  stats['w0'] = time.monotonic(); stats['c0'] = time.process_time(); "
+        "def mark_end(): "
+        "  stats['w1'] = time.monotonic(); stats['c1'] = time.process_time(); "
+        "  print('PERF01_JSON:' + json.dumps(stats), flush=True); "
+        "  w.shutdown(); "
+        "w.after(5000, mark_start); "
+        "w.after((5 + int(sys.argv[1])) * 1000, mark_end); "
         "w.mainloop()"
     )
-    idle_proc = subprocess.Popen([sys.executable, "-c", idle_code, str(idle_seconds)], cwd=str(ROOT))
-    cpu_samples: list[float] = []
+    idle_proc = subprocess.Popen(
+        [sys.executable, "-c", idle_code, str(idle_seconds)],
+        cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
     mem_samples: list[float] = []
     try:
-        time.sleep(2.0)
+        time.sleep(5.0)
         for _ in range(max(1, idle_seconds // 5)):
             if idle_proc.poll() is not None:
                 break
-            cpu = _cpu_pct(idle_proc.pid)
-            if cpu >= 0:
-                cpu_samples.append(cpu)
             mem_samples.append(_rss_mb(idle_proc.pid))
             time.sleep(5.0)
-        idle_proc.wait(timeout=15)
+        idle_stdout, _ = idle_proc.communicate(timeout=20)
     finally:
         if idle_proc.poll() is None:
             idle_proc.kill()
             idle_proc.wait(timeout=5)
 
-    avg_cpu = sum(cpu_samples) / len(cpu_samples) if cpu_samples else -1.0
+    avg_cpu = -1.0
+    for line in (idle_stdout or "").splitlines():
+        if line.startswith("PERF01_JSON:"):
+            import json
+            data = json.loads(line.split("PERF01_JSON:", 1)[1])
+            wall = max(0.001, data["w1"] - data["w0"])
+            avg_cpu = 100.0 * (data["c1"] - data["c0"]) / wall
+            break
     mem_delta = (max(mem_samples) - min(mem_samples)) if len(mem_samples) >= 2 else 0.0
     perf01_ok = idle_proc.returncode == 0 and 0.0 <= avg_cpu < 1.0 and mem_delta <= 10.0
     results.append((
         "PERF-01", "Pass" if perf01_ok else "Fail",
         f"avg CPU={avg_cpu:.2f}%, RSS delta={mem_delta:.2f} MB ({idle_seconds}s)",
-        "Critical", f"CI idle window ({idle_seconds}s; threshold <1% CPU)",
+        "Critical", f"Steady-state CI idle window ({idle_seconds}s after 5s settle; <1% CPU)",
     ))
     results.append((
         "PERF-05", "Pass" if threading.active_count() <= 2 else "Fail",

@@ -427,7 +427,9 @@ class TrayHost:
                         pass
                 return
         if not self._stopping:
-            self._drain_after = self.root.after(40, self._drain)
+            hidden = getattr(self.widget, "_popup_hidden", True)
+            interval = 250 if hidden and not self._active else 40
+            self._drain_after = self.root.after(interval, self._drain)
 
     def stop(self):
         self._stopping = True

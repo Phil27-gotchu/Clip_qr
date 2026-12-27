@@ -495,7 +495,9 @@ class ClipQRWidget(tk.Tk):
         except queue.Empty:
             pass
         try:
-            self._queue_after = self.after(40, self._drain_ui_queue)
+            interval = (40 if (self._busy or self._pending_action is not None
+                              or not self._popup_hidden) else 250)
+            self._queue_after = self.after(interval, self._drain_ui_queue)
         except tk.TclError:
             pass
 
