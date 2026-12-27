@@ -249,21 +249,24 @@ def run_audit(idle_seconds: int = 60) -> list[tuple[str, str, str, str, str]]:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
     # PERF-01 & PERF-05: Idle CPU, memory stability, and thread count over idle_seconds
-    idle_code = (
-        "import json, sys, time; sys.path.insert(0, '.'); "
-        "import clipqr_gui as gui; "
-        "w = gui.ClipQRWidget(tray=True); "
-        "stats = {}; "
-        "def mark_start(): "
-        "  stats['w0'] = time.monotonic(); stats['c0'] = time.process_time(); "
-        "def mark_end(): "
-        "  stats['w1'] = time.monotonic(); stats['c1'] = time.process_time(); "
-        "  print('PERF01_JSON:' + json.dumps(stats), flush=True); "
-        "  w.shutdown(); "
-        "w.after(5000, mark_start); "
-        "w.after((5 + int(sys.argv[1])) * 1000, mark_end); "
-        "w.mainloop()"
-    )
+    idle_code = "\n".join([
+        "import json, sys, time",
+        "sys.path.insert(0, '.')",
+        "import clipqr_gui as gui",
+        "w = gui.ClipQRWidget(tray=True)",
+        "stats = {}",
+        "def mark_start():",
+        "    stats['w0'] = time.monotonic()",
+        "    stats['c0'] = time.process_time()",
+        "def mark_end():",
+        "    stats['w1'] = time.monotonic()",
+        "    stats['c1'] = time.process_time()",
+        "    print('PERF01_JSON:' + json.dumps(stats), flush=True)",
+        "    w.shutdown()",
+        "w.after(5000, mark_start)",
+        "w.after((5 + int(sys.argv[1])) * 1000, mark_end)",
+        "w.mainloop()",
+    ])
     idle_proc = subprocess.Popen(
         [sys.executable, "-c", idle_code, str(idle_seconds)],
         cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
