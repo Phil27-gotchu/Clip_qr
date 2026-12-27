@@ -1,0 +1,40 @@
+name: macOS Audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      idle_seconds:
+        description: "Idle sampling duration in seconds (PERF-01)"
+        required: false
+        default: "60"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Mac dependencies
+        run: python -m pip install -r requirements-macos.txt
+      - name: Run automated macOS audit
+        run: |
+          python -B packaging/macos/audit.py \
+            --idle-seconds "${{ github.event.inputs.idle_seconds || '60' }}" \
+            --report macos-audit-report.md
+      - name: Publish report to job summary
+        if: always()
+        run: |
+          if [ -f macos-audit-report.md ]; then
+            cat macos-audit-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-audit-report-${{ github.run_id }}
+          path: macos-audit-report.md
+          if-no-files-found: warn
