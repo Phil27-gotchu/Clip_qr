@@ -16,7 +16,7 @@ a = Analysis(
     ],
     hiddenimports=[
         "clipqr_module", "clipqr_gui", "clipqr_qr", "clipqr_wifi", "clipqr_style",
-        "clipqr_assets", "clipqr_lan", "tkinter", "pystray", "pystray._darwin",
+        "clipqr_assets", "clipqr_lan", "clipqr_mac_ui", "tkinter", "pystray", "pystray._darwin",
         "PIL.Image", "AppKit",
     ],
     hookspath=[],

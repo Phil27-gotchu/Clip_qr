@@ -186,12 +186,22 @@ class ClipQRWidget(tk.Tk):
         self._dpi = dpi
         if self.ui:
             self.ui.refresh(dpi=dpi)
+            if sys.platform == "darwin":
+                from clipqr_mac_ui import apply_mac_palette
+                apply_mac_palette(self.ui)
         if not self._popup_hidden:
             self._display_view()
 
     def _display_view(self):
         if self._closed or self._popup_hidden:
             return
+        if sys.platform == "darwin":
+            from clipqr_mac_ui import display_mac_view
+            display_mac_view(self)
+            return
+        # A Mac panel may have pinned an explicit size during startup. Clear it
+        # so the Windows/Linux flyout can size itself to the current view.
+        self.geometry("")
         px = self.ui.px
         height = {"chooser": 276, "link": 246, "result": 317}.get(self.view, 160)
         self.minsize(px(300), px(height))
@@ -738,7 +748,7 @@ class ClipQRWidget(tk.Tk):
         if value:
             self.clipboard_clear()
             self.clipboard_append(value)
-            self._status.configure(text="Link copied.")
+            self._set_status("Link copied.")
 
     def show_wifi(self) -> None:
         self._popup_hidden = False
@@ -800,6 +810,9 @@ class ClipQRWidget(tk.Tk):
         self._popup_hidden = False
         if hasattr(self, "ui") and self.ui:
             self.ui.refresh(dpi=self._dpi)
+            if sys.platform == "darwin":
+                from clipqr_mac_ui import apply_mac_palette
+                apply_mac_palette(self.ui)
         if self._busy:
             status = (f"{self._upload_provider} · {self._upload_percent}%"
                       if self._upload_provider else "Upload in progress.")
