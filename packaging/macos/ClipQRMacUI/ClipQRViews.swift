@@ -31,6 +31,7 @@ final class ClipQRViewModel: ObservableObject {
     @Published var homeError: String?
     @Published var activeShare: Bool = false
     @Published var copiedFeedback: Bool = false
+    @Published var hoveredRow: String? = nil
 
     private let bridge: BridgeClient
     var onClosePanel: (() -> Void)?
@@ -297,14 +298,16 @@ final class ClipQRViewModel: ObservableObject {
 
 struct ClipQRRootView: View {
     @ObservedObject var vm: ClipQRViewModel
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Group {
             #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
-                GlassEffectContainer(spacing: 12) {
+                GlassEffectContainer(spacing: 10) {
                     panelContent
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .overlay(specularRim)
                 }
             } else {
                 fallbackPanel
@@ -313,8 +316,9 @@ struct ClipQRRootView: View {
             fallbackPanel
             #endif
         }
-        .frame(width: 340)
-        .padding(4)
+        .frame(width: 332)
+        .padding(6)
+        .animation(.snappy(duration: 0.22), value: vm.route)
         .onChange(of: vm.route) {
             DispatchQueue.main.async {
                 vm.onRouteChanged?()
@@ -324,32 +328,60 @@ struct ClipQRRootView: View {
 
     private var fallbackPanel: some View {
         panelContent
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(specularRim)
+    }
+
+    private var specularRim: some View {
+        RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .strokeBorder(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(colorScheme == .dark ? 0.26 : 0.75),
+                        Color.white.opacity(colorScheme == .dark ? 0.08 : 0.22),
+                        Color.black.opacity(colorScheme == .dark ? 0.20 : 0.06),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                lineWidth: 1
             )
+    }
+
+    private var cardFill: Color {
+        colorScheme == .dark
+            ? Color.white.opacity(0.075)
+            : Color.white.opacity(0.62)
+    }
+
+    private var cardBorder: Color {
+        colorScheme == .dark
+            ? Color.white.opacity(0.12)
+            : Color.black.opacity(0.07)
     }
 
     private var panelContent: some View {
         VStack(alignment: .leading, spacing: 14) {
             headerBar
-            switch vm.route {
-            case .home:
-                homeView
-            case .link:
-                linkView
-            case .fileChoice(let url):
-                fileChoiceView(url: url)
-            case .uploading(let url):
-                uploadingView(url: url)
-            case .wifi:
-                wifiView
-            case .result(let qr):
-                resultView(qr: qr)
+            Group {
+                switch vm.route {
+                case .home:
+                    homeView
+                case .link:
+                    linkView
+                case .fileChoice(let url):
+                    fileChoiceView(url: url)
+                case .uploading(let url):
+                    uploadingView(url: url)
+                case .wifi:
+                    wifiView
+                case .result(let qr):
+                    resultView(qr: qr)
+                }
             }
+            .transition(.opacity.combined(with: .scale(scale: 0.985)))
         }
-        .padding(18)
+        .padding(16)
     }
 
     private var isHome: Bool {
@@ -434,49 +466,63 @@ struct ClipQRRootView: View {
 
             VStack(spacing: 0) {
                 chooserRow(
+                    icon: "doc.on.clipboard",
                     title: "Clipboard",
                     subtitle: vm.clipboardSubtitle
                 ) {
                     vm.openClipboardRow()
                 }
                 rowDivider
-                chooserRow(title: "Local file", subtitle: nil) {
+                chooserRow(icon: "folder", title: "Local file", subtitle: nil) {
                     vm.openLocalFilePicker()
                 }
                 rowDivider
-                chooserRow(title: "Web link", subtitle: nil) {
+                chooserRow(icon: "link", title: "Web link", subtitle: nil) {
                     vm.openWebLink()
                 }
                 rowDivider
-                chooserRow(title: "Wi-Fi network", subtitle: nil) {
+                chooserRow(icon: "wifi", title: "Wi-Fi network", subtitle: nil) {
                     vm.openWifi()
                 }
             }
-            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(cardBorder, lineWidth: 1)
             )
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
 
     private var rowDivider: some View {
         Rectangle()
-            .fill(Color.primary.opacity(0.08))
+            .fill(cardBorder)
             .frame(height: 1)
-            .padding(.horizontal, 14)
+            .padding(.leading, 42)
+            .padding(.trailing, 12)
     }
 
-    private func chooserRow(title: String, subtitle: String?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func chooserRow(
+        icon: String,
+        title: String,
+        subtitle: String?,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isHovered = vm.hoveredRow == title
+        return Button(action: action) {
             HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(isHovered ? Color.accentColor : Color.secondary)
+                    .frame(width: 20)
+
+                VStack(alignment: .leading, spacing: 1.5) {
                     Text(title)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(.primary)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.system(size: 12))
+                            .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -485,13 +531,24 @@ struct ClipQRRootView: View {
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(isHovered ? .secondary : .tertiary)
+                    .offset(x: isHovered ? 1.5 : 0)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(
+                isHovered
+                    ? (colorScheme == .dark ? Color.white.opacity(0.09) : Color.black.opacity(0.05))
+                    : Color.clear
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                vm.hoveredRow = hovering ? title : (vm.hoveredRow == title ? nil : vm.hoveredRow)
+            }
+        }
     }
 
     private var linkView: some View {
@@ -561,6 +618,7 @@ struct ClipQRRootView: View {
 
             VStack(spacing: 0) {
                 chooserRow(
+                    icon: "wifi",
                     title: "Local network",
                     subtitle: "Same Wi-Fi, up to 200 MiB. Stops on close."
                 ) {
@@ -568,17 +626,19 @@ struct ClipQRRootView: View {
                 }
                 rowDivider
                 chooserRow(
+                    icon: "icloud.and.arrow.up",
                     title: "Internet",
                     subtitle: "Uploads over HTTPS to a public host (up to 2 GB)."
                 ) {
                     vm.shareInternet(url: url)
                 }
             }
-            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(cardBorder, lineWidth: 1)
             )
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             secondaryPillButton("Cancel") {
                 vm.goHome()
@@ -782,12 +842,22 @@ struct ClipQRRootView: View {
     }
 
     private func errorBanner(_ message: String) -> some View {
-        Text(message)
-            .font(.system(size: 12))
-            .foregroundStyle(.red)
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(.red)
+            Text(message)
+                .font(.system(size: 12))
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color.red.opacity(0.28), lineWidth: 1)
+        )
     }
 
     @ViewBuilder

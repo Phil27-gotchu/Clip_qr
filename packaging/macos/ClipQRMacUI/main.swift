@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hostingController = NSHostingController(rootView: ClipQRRootView(vm: viewModel))
 
         panel = FloatingWidgetPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 348, height: 340),
+            contentRect: NSRect(x: 0, y: 0, width: 344, height: 320),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -149,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func positionPanel() {
         hostingController.view.layoutSubtreeIfNeeded()
         let fitting = hostingController.view.fittingSize
-        let size = NSSize(width: max(348, fitting.width), height: max(220, fitting.height))
+        let size = NSSize(width: max(344, fitting.width), height: max(210, fitting.height))
         panel.setContentSize(size)
 
         guard let button = statusItem.button,
@@ -173,7 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard panel.isVisible else { return }
         hostingController.view.layoutSubtreeIfNeeded()
         let fitting = hostingController.view.fittingSize
-        let newSize = NSSize(width: max(348, fitting.width), height: max(220, fitting.height))
+        let newSize = NSSize(width: max(344, fitting.width), height: max(210, fitting.height))
         let oldFrame = panel.frame
         let newOrigin = NSPoint(x: oldFrame.origin.x, y: oldFrame.maxY - newSize.height)
         panel.setFrame(NSRect(origin: newOrigin, size: newSize), display: true, animate: false)
