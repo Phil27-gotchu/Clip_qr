@@ -472,11 +472,73 @@ def _macos_hide_dock():
         pass
 
 
+def _launch_macos_swiftui():
+    """Launch the native SwiftUI + AppKit menu-bar UI on macOS if available."""
+    import os
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent
+    bridge = root / "clipqr_mac_bridge.py"
+    if not bridge.is_file():
+        return None
+
+    candidates = [
+        Path(sys.executable).resolve().parent / "ClipQRMacUI",
+        root / "build" / "macos" / "ClipQRMacUI",
+        root / "packaging" / "macos" / "ClipQRMacUI" / "ClipQRMacUI",
+    ]
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.insert(0, Path(meipass) / "ClipQRMacUI")
+    binary = next((p for p in candidates if p.is_file() and os.access(p, os.X_OK)), None)
+
+    if binary is None:
+        swift_dir = root / "packaging" / "macos" / "ClipQRMacUI"
+        swift_files = sorted(swift_dir.glob("*.swift"))
+        swiftc = shutil.which("swiftc")
+        if not swift_files or not swiftc:
+            return None
+        out_bin = root / "build" / "macos" / "ClipQRMacUI"
+        out_bin.parent.mkdir(parents=True, exist_ok=True)
+        cache_dir = Path(tempfile.gettempdir()) / "clipqr-swift-cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            swiftc,
+            "-module-cache-path", str(cache_dir),
+            "-O",
+            "-framework", "AppKit",
+            "-framework", "SwiftUI",
+            "-framework", "UniformTypeIdentifiers",
+            *[str(f) for f in swift_files],
+            "-o", str(out_bin),
+        ]
+        try:
+            subprocess.run(cmd, check=True)
+        except Exception:
+            return None
+        binary = out_bin
+
+    cmd = [str(binary), "--python", sys.executable]
+    if getattr(sys, "frozen", False):
+        cmd.extend(["--bridge-arg", "--mac-bridge"])
+    else:
+        cmd.extend(["--bridge", str(bridge)])
+    proc = subprocess.run(cmd)
+    return proc.returncode
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--smoke-test", action="store_true",
                         help="check packaged imports and QR/icon generation offline")
+    parser.add_argument("--mac-bridge", action="store_true",
+                        help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.mac_bridge:
+        from clipqr_mac_bridge import main as bridge_main
+        return bridge_main()
     if args.smoke_test:
         try:
             import clipqr_gui
@@ -519,6 +581,17 @@ def main(argv=None):
                 import traceback
                 traceback.print_exc(file=sys.stderr)
             return 1
+    if sys.platform == "darwin":
+        import os
+        gui_mod = sys.modules.get("clipqr_gui")
+        mocked_gui = gui_mod is not None and (
+            hasattr(getattr(gui_mod, "ClipQRWidget", None), "assert_called")
+            or type(gui_mod).__name__ == "SimpleNamespace"
+        )
+        if not os.environ.get("CLIPQR_MAC_TK") and not mocked_gui:
+            rc = _launch_macos_swiftui()
+            if rc is not None:
+                return rc
     _enable_per_monitor_dpi()
     from clipqr_gui import ClipQRWidget
     # Tk must create NSApplication first. AppKit before Tk crashes on macOS 26

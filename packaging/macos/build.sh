@@ -24,6 +24,12 @@ dist="$root/dist"
 stage="$root/build/macos/stage"
 mkdir -p "$dist" "$stage"
 cp "$root/clipqr" "$stage/clipqr_module.py"
+swiftc -O \
+  -framework AppKit \
+  -framework SwiftUI \
+  -framework UniformTypeIdentifiers \
+  "$root/packaging/macos/ClipQRMacUI/"*.swift \
+  -o "$stage/ClipQRMacUI"
 
 python3 - <<'PY'
 from pathlib import Path
