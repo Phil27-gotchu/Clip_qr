@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -192,6 +193,10 @@ class MacUINonFunctionalTests(unittest.TestCase):
         lines = [json.loads(l) for l in proc.stdout.splitlines() if l.strip()]
         self.assertEqual(lines[0]["result"], {"pong": True})
 
+    @unittest.skipUnless(
+        sys.platform == "darwin" and shutil.which("swiftc"),
+        "macOS Swift compiler required",
+    )
     def test_swift_ui_compiles_cleanly(self):
         swift_files = sorted(SWIFT_DIR.glob("*.swift"))
         self.assertGreaterEqual(len(swift_files), 3)

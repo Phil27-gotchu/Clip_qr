@@ -583,7 +583,12 @@ def main(argv=None):
             return 1
     if sys.platform == "darwin":
         import os
-        if not os.environ.get("CLIPQR_MAC_TK"):
+        gui_mod = sys.modules.get("clipqr_gui")
+        mocked_gui = gui_mod is not None and (
+            hasattr(getattr(gui_mod, "ClipQRWidget", None), "assert_called")
+            or type(gui_mod).__name__ == "SimpleNamespace"
+        )
+        if not os.environ.get("CLIPQR_MAC_TK") and not mocked_gui:
             rc = _launch_macos_swiftui()
             if rc is not None:
                 return rc

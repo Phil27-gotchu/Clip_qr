@@ -300,19 +300,18 @@ struct ClipQRRootView: View {
 
     var body: some View {
         Group {
+            #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
                 GlassEffectContainer(spacing: 12) {
                     panelContent
                         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 }
             } else {
-                panelContent
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-                    )
+                fallbackPanel
             }
+            #else
+            fallbackPanel
+            #endif
         }
         .frame(width: 340)
         .padding(4)
@@ -321,6 +320,15 @@ struct ClipQRRootView: View {
                 vm.onRouteChanged?()
             }
         }
+    }
+
+    private var fallbackPanel: some View {
+        panelContent
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+            )
     }
 
     private var panelContent: some View {
@@ -382,6 +390,7 @@ struct ClipQRRootView: View {
 
     @ViewBuilder
     private func circleHeaderButton(systemName: String, action: @escaping () -> Void) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             Button(action: action) {
                 Image(systemName: systemName)
@@ -391,14 +400,21 @@ struct ClipQRRootView: View {
             .buttonStyle(.glass)
             .clipShape(Circle())
         } else {
-            Button(action: action) {
-                Image(systemName: systemName)
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 28, height: 28)
-                    .background(Color.primary.opacity(0.08), in: Circle())
-            }
-            .buttonStyle(.plain)
+            fallbackCircleButton(systemName: systemName, action: action)
         }
+        #else
+        fallbackCircleButton(systemName: systemName, action: action)
+        #endif
+    }
+
+    private func fallbackCircleButton(systemName: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 28, height: 28)
+                .background(Color.primary.opacity(0.08), in: Circle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var homeView: some View {
@@ -776,6 +792,7 @@ struct ClipQRRootView: View {
 
     @ViewBuilder
     private func primaryPillButton(_ title: String, action: @escaping () -> Void) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             Button(action: action) {
                 Text(title)
@@ -786,20 +803,28 @@ struct ClipQRRootView: View {
             .buttonStyle(.glassProminent)
             .tint(.accentColor)
         } else {
-            Button(action: action) {
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(Color.accentColor, in: Capsule())
-            }
-            .buttonStyle(.plain)
+            fallbackPrimaryPillButton(title, action: action)
         }
+        #else
+        fallbackPrimaryPillButton(title, action: action)
+        #endif
+    }
+
+    private func fallbackPrimaryPillButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(Color.accentColor, in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
     private func secondaryPillButton(_ title: String, action: @escaping () -> Void) -> some View {
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             Button(action: action) {
                 Text(title)
@@ -809,15 +834,22 @@ struct ClipQRRootView: View {
             }
             .buttonStyle(.glass)
         } else {
-            Button(action: action) {
-                Text(title)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(Color.primary.opacity(0.08), in: Capsule())
-            }
-            .buttonStyle(.plain)
+            fallbackSecondaryPillButton(title, action: action)
         }
+        #else
+        fallbackSecondaryPillButton(title, action: action)
+        #endif
+    }
+
+    private func fallbackSecondaryPillButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.primary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(Color.primary.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
