@@ -17,7 +17,7 @@ ClipQR shares one regular file at a time. Local sharing supports up to 200 MiB. 
 | **Linux — Fedora / GNOME** | `gnome-extensions install --force ./clipqr@phil27-gotchu.shell-extension.zip` then `gnome-extensions enable clipqr@phil27-gotchu` | GNOME Shell 45–51; log out & back in on Wayland. Needs `nmcli` for Wi-Fi and `curl` for internet sharing. See [GNOME Shell extension](#gnome-shell-extension). |
 | **Linux — Other desktops** (KDE, XFCE, Arch, Hyprland, Sway) | Install `python3`, `wl-clipboard` (Wayland) or `xclip` (X11), then run `python3 ./clipqr` or `install -m 755 ./clipqr ~/.local/bin/clipqr` | Terminal QR CLI; `nmcli` needed for `--wifi`. See [Other Linux desktops](#other-linux-desktops). |
 | **Windows (10 / 11)** | Download `ClipQR-Setup-*-x64.exe` (or Portable/Standalone) from [Releases](https://github.com/Phil27-gotchu/clip_qr/releases), or run from source with `python -m pip install -r requirements-windows.txt && python .\clipqr_tray.py` | Tray app, standalone GUI, and CLI. See [Windows](#windows). |
-| **macOS (Apple Silicon)** | Download `ClipQR-<version>-arm64.dmg` from the [latest Mac CI build](https://github.com/Phil27-gotchu/clip_qr/actions/runs/51948531353) ([all Mac builds](https://github.com/Phil27-gotchu/clip_qr/actions/workflows/macos.yml)) and drag **ClipQR** to Applications, or run from source with `requirements-macos.txt` + `python3 ./clipqr_tray.py` | Unsigned test `.dmg` inside the `ClipQR-macos-arm64-*` artifact zip (sign in to GitHub to download; use Finder → **Open** on first launch). Homebrew Python requires a `.venv`. See [macOS](#macos). |
+| **macOS (Apple Silicon)** | Download [`ClipQR-0.0.0-arm64.dmg`](https://github.com/Phil27-gotchu/clip_qr/releases/download/v1.1.0/ClipQR-0.0.0-arm64.dmg) from [Releases](https://github.com/Phil27-gotchu/clip_qr/releases/tag/v1.1.0) and drag **ClipQR** to Applications, or run from source with `requirements-macos.txt` + `python3 ./clipqr_tray.py` | Unsigned test `.dmg` (use Finder → **Open** on first launch). Homebrew Python requires a `.venv`. See [macOS](#macos). |
 
 ## GNOME Shell extension
 
@@ -279,7 +279,7 @@ macOS has a menu-bar app and the standalone `clipqr` CLI. The GNOME Shell extens
 
 ### Install (Packaged App)
 
-1. Download the `ClipQR-macos-arm64-*` artifact from the [latest Mac CI build](https://github.com/Phil27-gotchu/clip_qr/actions/runs/51948531353) (or pick a newer run under [macOS workflow runs](https://github.com/Phil27-gotchu/clip_qr/actions/workflows/macos.yml), or check [Releases](https://github.com/Phil27-gotchu/clip_qr/releases) once Mac releases are published). GitHub requires signing in to download Actions artifacts; unzip the downloaded artifact to get `ClipQR-<version>-arm64.dmg` and open it.
+1. Download [`ClipQR-0.0.0-arm64.dmg`](https://github.com/Phil27-gotchu/clip_qr/releases/download/v1.1.0/ClipQR-0.0.0-arm64.dmg) from [Releases](https://github.com/Phil27-gotchu/clip_qr/releases/tag/v1.1.0) (or grab a newer CI build from [macOS workflow runs](https://github.com/Phil27-gotchu/clip_qr/actions/workflows/macos.yml)) and open it.
 2. Drag **ClipQR** to **Applications**.
 3. Open **ClipQR**. Because the first test builds are unsigned, if Gatekeeper warns you, right-click the app in Finder and choose **Open**, or go to **System Settings → Privacy & Security → Open Anyway**.
 4. Click the QR icon in the top menu bar (there is no Dock icon).
