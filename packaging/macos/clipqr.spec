@@ -11,6 +11,8 @@ a = Analysis(
     binaries=[],
     datas=[
         (str(root / "clipqr"), "."),
+        (str(root / "clipqr_mac_bridge.py"), "."),
+        (str(stage / "ClipQRMacUI"), "."),
         (str(root / "LICENSE"), "."),
         (str(root / "resources" / "windows"), "resources/windows"),
     ],
