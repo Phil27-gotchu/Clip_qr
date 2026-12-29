@@ -16,7 +16,7 @@ ClipQR shares one regular file at a time. Local sharing supports up to 200 MiB. 
 | --- | --- | --- |
 | **Linux — Fedora / GNOME** | `gnome-extensions install --force ./clipqr@phil27-gotchu.shell-extension.zip` then `gnome-extensions enable clipqr@phil27-gotchu` | GNOME Shell 45–51; log out & back in on Wayland. Needs `nmcli` for Wi-Fi and `curl` for internet sharing. See [GNOME Shell extension](#gnome-shell-extension). |
 | **Linux — Other desktops** (KDE, XFCE, Arch, Hyprland, Sway) | Install `python3`, `wl-clipboard` (Wayland) or `xclip` (X11), then run `python3 ./clipqr` or `install -m 755 ./clipqr ~/.local/bin/clipqr` | Terminal QR CLI; `nmcli` needed for `--wifi`. See [Other Linux desktops](#other-linux-desktops). |
-| **Windows (10 / 11)** | Download `ClipQR-Setup-*-x64.exe` (or Portable/Standalone) from [Releases](https://github.com/Phil27-gotchu/clip_qr/releases), or run from source with `python -m pip install -r requirements-windows.txt && python .\clipqr_tray.py` | Tray app, standalone GUI, and CLI. See [Windows](#windows). |
+| **Windows (10 / 11)** | `scoop bucket add clipqr https://github.com/Phil27-gotchu/scoop-clipqr && scoop install clipqr/clipqr`, or download `ClipQR-Setup-*-x64.exe` (or Portable/Standalone) from [Releases](https://github.com/Phil27-gotchu/clip_qr/releases/latest) | Tray app, standalone GUI, and CLI. See [Windows](#windows). |
 | **macOS (Apple Silicon)** | `brew install --cask --no-quarantine Phil27-gotchu/clipqr/clipqr`, or download [`ClipQR-1.2.0-arm64.dmg`](https://github.com/Phil27-gotchu/clip_qr/releases/download/v1.2.0/ClipQR-1.2.0-arm64.dmg) from [Releases](https://github.com/Phil27-gotchu/clip_qr/releases/latest) and drag **ClipQR** to Applications | Unsigned test `.dmg` (use `--no-quarantine` or Finder → **Open** on first launch). Running from source on Homebrew Python requires a `.venv`. See [macOS](#macos). |
 
 ## GNOME Shell extension
@@ -197,6 +197,26 @@ python3 ./clipqr --file ~/document.pdf
 ## Windows
 
 Windows has a system-tray app, standalone GUI launchers, and the existing CLI. The GNOME Shell extension does not run on Windows.
+
+### Install (Packaged App)
+
+**Via Scoop (PowerShell):**
+
+```powershell
+scoop bucket add clipqr https://github.com/Phil27-gotchu/scoop-clipqr
+scoop install clipqr/clipqr
+```
+
+To uninstall later (quit **ClipQR** from the system tray first):
+
+```powershell
+scoop uninstall clipqr
+scoop bucket rm clipqr
+```
+
+**Or install manually from [Releases](https://github.com/Phil27-gotchu/clip_qr/releases/latest):**
+
+Download `ClipQR-Setup-*-x64.exe` (installer), `ClipQR-Portable-*-x64.zip`, or `ClipQR-Standalone-*-x64.exe`.
 
 ### Requirements
 
