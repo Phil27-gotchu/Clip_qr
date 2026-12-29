@@ -28,6 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if offerMoveToApplicationsIfOnDiskImage() {
             return
         }
+        if let ejectPath = Self.argValue("--eject-volume", in: CommandLine.arguments) {
+            promptToEjectDiskImage(at: URL(fileURLWithPath: ejectPath))
+        } else {
+            offerEjectMountedInstallerIfPresent()
+        }
 
         let args = CommandLine.arguments
         let pythonPath = Self.argValue("--python", in: args) ?? "/usr/bin/python3"
@@ -287,11 +292,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         do {
             let fm = FileManager.default
+            let sourceVolume = url.deletingLastPathComponent()
             if fm.fileExists(atPath: destURL.path) {
                 try fm.trashItem(at: destURL, resultingItemURL: nil)
             }
             try fm.copyItem(at: url, to: destURL)
             let config = NSWorkspace.OpenConfiguration()
+            config.arguments = ["--eject-volume", sourceVolume.path]
             NSWorkspace.shared.openApplication(at: destURL, configuration: config) { _, _ in
                 DispatchQueue.main.async {
                     NSApp.terminate(nil)
@@ -302,6 +309,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let errAlert = NSAlert(error: error)
             errAlert.runModal()
             return false
+        }
+    }
+
+    private func offerEjectMountedInstallerIfPresent() {
+        var appURL = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        while appURL.path != "/" && appURL.pathExtension != "app" {
+            appURL.deleteLastPathComponent()
+        }
+        guard appURL.pathExtension == "app",
+              !appURL.path.hasPrefix("/Volumes/") else {
+            return
+        }
+
+        let fm = FileManager.default
+        let volumesURL = URL(fileURLWithPath: "/Volumes", isDirectory: true)
+        guard let volumes = try? fm.contentsOfDirectory(
+            at: volumesURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        let dismissed = Set(UserDefaults.standard.stringArray(forKey: "dismissedEjectVolumes") ?? [])
+        for vol in volumes where vol.lastPathComponent.hasPrefix("ClipQR") {
+            if dismissed.contains(vol.path) { continue }
+            let dmgApp = vol.appendingPathComponent("ClipQR.app")
+            let dmgAppsLink = vol.appendingPathComponent("Applications")
+            if fm.fileExists(atPath: dmgApp.path) && fm.fileExists(atPath: dmgAppsLink.path) {
+                promptToEjectDiskImage(at: vol)
+                break
+            }
+        }
+    }
+
+    private func promptToEjectDiskImage(at volumeURL: URL) {
+        guard FileManager.default.fileExists(atPath: volumeURL.path) else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Eject ClipQR Disk Image?"
+        alert.informativeText = "ClipQR is installed in Applications. Would you like to eject \"\(volumeURL.lastPathComponent)\"?"
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Eject Disk Image")
+        alert.addButton(withTitle: "Keep Mounted")
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            do {
+                try NSWorkspace.shared.unmountAndEjectDevice(at: volumeURL)
+            } catch {
+                let errAlert = NSAlert(error: error)
+                errAlert.runModal()
+            }
+        } else {
+            var dismissed = UserDefaults.standard.stringArray(forKey: "dismissedEjectVolumes") ?? []
+            if !dismissed.contains(volumeURL.path) {
+                dismissed.append(volumeURL.path)
+                UserDefaults.standard.set(dismissed, forKey: "dismissedEjectVolumes")
+            }
         }
     }
 }

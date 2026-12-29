@@ -244,5 +244,30 @@ class MacUINonFunctionalTests(unittest.TestCase):
         self.assertIn("img.isTemplate = true", main_src)
 
 
+class MacPackagingAndEjectTests(unittest.TestCase):
+    def test_build_script_syntax_and_dmg_layout_contract(self):
+        build_sh = ROOT / "packaging" / "macos" / "build.sh"
+        proc = subprocess.run(["bash", "-n", str(build_sh)], capture_output=True, text=True, timeout=5)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+        src = build_sh.read_text(encoding="utf-8")
+        self.assertIn("codesign --force --deep --sign -", src)
+        self.assertIn('ln -s /Applications "$dmg_stage/Applications"', src)
+        self.assertIn(".background/background.png", src)
+        # ClipQR.app on the left (x=145), Applications on the right (x=395)
+        self.assertIn('set position of item "ClipQR.app" of container window to {145, 155}', src)
+        self.assertIn('set position of item "Applications" of container window to {395, 155}', src)
+        # Headless CI guard: AppleScript must not fail the build when Finder is unavailable
+        self.assertIn("osascript >/dev/null 2>&1 <<OSA || true", src)
+
+    def test_move_to_applications_and_self_eject_contract(self):
+        main_src = (SWIFT_DIR / "main.swift").read_text(encoding="utf-8")
+        self.assertIn("offerMoveToApplicationsIfOnDiskImage()", main_src)
+        self.assertIn("offerEjectMountedInstallerIfPresent()", main_src)
+        self.assertIn("promptToEjectDiskImage(", main_src)
+        self.assertIn("--eject-volume", main_src)
+        self.assertIn("unmountAndEjectDevice(at:", main_src)
+
+
 if __name__ == "__main__":
     unittest.main()
