@@ -25,6 +25,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        if offerMoveToApplicationsIfOnDiskImage() {
+            return
+        }
+        if let ejectPath = Self.argValue("--eject-volume", in: CommandLine.arguments) {
+            promptToEjectDiskImage(at: URL(fileURLWithPath: ejectPath))
+        } else {
+            offerEjectMountedInstallerIfPresent()
+        }
 
         let args = CommandLine.arguments
         let pythonPath = Self.argValue("--python", in: args) ?? "/usr/bin/python3"
@@ -255,6 +263,109 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent("clipqr_mac_bridge.py")
         return cwd.path
+    }
+
+    private func offerMoveToApplicationsIfOnDiskImage() -> Bool {
+        var url = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        while url.path != "/" && url.pathExtension != "app" {
+            url.deleteLastPathComponent()
+        }
+        guard url.pathExtension == "app",
+              url.path.hasPrefix("/Volumes/"),
+              !FileManager.default.isWritableFile(atPath: url.deletingLastPathComponent().path),
+              let appsDir = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first else {
+            return false
+        }
+
+        let destURL = appsDir.appendingPathComponent(url.lastPathComponent)
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Move ClipQR to Applications?"
+        alert.informativeText = "ClipQR is running from the disk image. Move it to your Applications folder so it stays installed after you eject the disk image."
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Move to Applications")
+        alert.addButton(withTitle: "Not Now")
+
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            return false
+        }
+
+        do {
+            let fm = FileManager.default
+            let sourceVolume = url.deletingLastPathComponent()
+            if fm.fileExists(atPath: destURL.path) {
+                try fm.trashItem(at: destURL, resultingItemURL: nil)
+            }
+            try fm.copyItem(at: url, to: destURL)
+            let config = NSWorkspace.OpenConfiguration()
+            config.arguments = ["--eject-volume", sourceVolume.path]
+            NSWorkspace.shared.openApplication(at: destURL, configuration: config) { _, _ in
+                DispatchQueue.main.async {
+                    NSApp.terminate(nil)
+                }
+            }
+            return true
+        } catch {
+            let errAlert = NSAlert(error: error)
+            errAlert.runModal()
+            return false
+        }
+    }
+
+    private func offerEjectMountedInstallerIfPresent() {
+        var appURL = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        while appURL.path != "/" && appURL.pathExtension != "app" {
+            appURL.deleteLastPathComponent()
+        }
+        guard appURL.pathExtension == "app",
+              !appURL.path.hasPrefix("/Volumes/") else {
+            return
+        }
+
+        let fm = FileManager.default
+        let volumesURL = URL(fileURLWithPath: "/Volumes", isDirectory: true)
+        guard let volumes = try? fm.contentsOfDirectory(
+            at: volumesURL,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        let dismissed = Set(UserDefaults.standard.stringArray(forKey: "dismissedEjectVolumes") ?? [])
+        for vol in volumes where vol.lastPathComponent.hasPrefix("ClipQR") {
+            if dismissed.contains(vol.path) { continue }
+            let dmgApp = vol.appendingPathComponent("ClipQR.app")
+            let dmgAppsLink = vol.appendingPathComponent("Applications")
+            if fm.fileExists(atPath: dmgApp.path) && fm.fileExists(atPath: dmgAppsLink.path) {
+                promptToEjectDiskImage(at: vol)
+                break
+            }
+        }
+    }
+
+    private func promptToEjectDiskImage(at volumeURL: URL) {
+        guard FileManager.default.fileExists(atPath: volumeURL.path) else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Eject ClipQR Disk Image?"
+        alert.informativeText = "ClipQR is installed in Applications. Would you like to eject \"\(volumeURL.lastPathComponent)\"?"
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Eject Disk Image")
+        alert.addButton(withTitle: "Keep Mounted")
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            do {
+                try NSWorkspace.shared.unmountAndEjectDevice(at: volumeURL)
+            } catch {
+                let errAlert = NSAlert(error: error)
+                errAlert.runModal()
+            }
+        } else {
+            var dismissed = UserDefaults.standard.stringArray(forKey: "dismissedEjectVolumes") ?? []
+            if !dismissed.contains(volumeURL.path) {
+                dismissed.append(volumeURL.path)
+                UserDefaults.standard.set(dismissed, forKey: "dismissedEjectVolumes")
+            }
+        }
     }
 }
 
