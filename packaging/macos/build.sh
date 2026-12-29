@@ -67,9 +67,26 @@ dmg="$dist/ClipQR-${version}-arm64.dmg"
 dmg_rw="$root/build/macos/ClipQR-${version}-rw.dmg"
 dmg_stage="$root/build/macos/dmg_stage"
 rm -rf "$dmg_stage" "$dmg_rw" "$dmg"
-mkdir -p "$dmg_stage"
+mkdir -p "$dmg_stage/.background"
 cp -R "$app" "$dmg_stage/ClipQR.app"
 ln -s /Applications "$dmg_stage/Applications"
+
+python3 - "$dmg_stage/.background/background.png" <<'PY'
+import sys
+from PIL import Image, ImageDraw
+
+w, h = 540, 320
+img = Image.new("RGB", (w, h), "#f4f6fa")
+draw = ImageDraw.Draw(img)
+
+# Right-pointing arrow centered between ClipQR.app (x=145) and Applications (x=395)
+cx, cy = 270, 150
+shaft_color = "#7c8596"
+draw.rounded_rectangle((cx - 26, cy - 4, cx + 10, cy + 4), radius=4, fill=shaft_color)
+draw.polygon([(cx + 6, cy - 14), (cx + 28, cy), (cx + 6, cy + 14)], fill=shaft_color)
+
+img.save(sys.argv[1], "PNG")
+PY
 
 hdiutil create -volname "ClipQR" -srcfolder "$dmg_stage" -ov -format UDRW "$dmg_rw"
 
@@ -78,23 +95,24 @@ hdiutil create -volname "ClipQR" -srcfolder "$dmg_stage" -ov -format UDRW "$dmg_
 if attach_out="$(hdiutil attach -readwrite -noverify -noautoopen "$dmg_rw" 2>/dev/null)"; then
   mount_dir="$(echo "$attach_out" | awk -F'\t' '/\/Volumes\// {print $NF; exit}')"
   if [[ -n "$mount_dir" && -d "$mount_dir" ]]; then
+    dmg_name="$(basename "$mount_dir")"
     osascript >/dev/null 2>&1 <<OSA || true
 tell application "Finder"
-  tell disk "ClipQR"
+  tell disk "$dmg_name"
     open
-    set current view of container window of disk "ClipQR" to icon view
-    set toolbar visible of container window of disk "ClipQR" to false
-    set statusbar visible of container window of disk "ClipQR" to false
-    set bounds of container window of disk "ClipQR" to {200, 120, 740, 440}
-    set viewOptions to the icon view options of container window of disk "ClipQR"
+    set current view of container window to icon view
+    set toolbar visible of container window to false
+    set statusbar visible of container window to false
+    set bounds of container window to {200, 120, 740, 440}
+    set viewOptions to the icon view options of container window
     set arrangement of viewOptions to not arranged
     set icon size of viewOptions to 112
-    set position of item "ClipQR.app" of container window of disk "ClipQR" to {145, 155}
-    set position of item "Applications" of container window of disk "ClipQR" to {395, 155}
-    close
-    open
+    set background picture of viewOptions to file ".background:background.png"
+    set position of item "ClipQR.app" of container window to {145, 155}
+    set position of item "Applications" of container window to {395, 155}
     update without registering applications
-    delay 1
+    delay 2
+    close
   end tell
 end tell
 OSA
