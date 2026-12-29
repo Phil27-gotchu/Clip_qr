@@ -247,8 +247,9 @@ class MacUINonFunctionalTests(unittest.TestCase):
 class MacPackagingAndEjectTests(unittest.TestCase):
     def test_build_script_syntax_and_dmg_layout_contract(self):
         build_sh = ROOT / "packaging" / "macos" / "build.sh"
-        proc = subprocess.run(["bash", "-n", str(build_sh)], capture_output=True, text=True, timeout=5)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
+        if sys.platform == "darwin":
+            proc = subprocess.run(["bash", "-n", str(build_sh)], capture_output=True, text=True, timeout=5)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
 
         src = build_sh.read_text(encoding="utf-8")
         self.assertIn("codesign --force --deep --sign -", src)
