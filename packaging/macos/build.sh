@@ -57,10 +57,53 @@ if [[ ! -d "$app" ]]; then
   exit 1
 fi
 
+# Ad-hoc sign all Mach-O binaries inside ClipQR.app so Apple Silicon macOS
+# allows launching from /Applications after the .dmg is ejected.
+codesign --force --deep --sign - "$app"
+
 "$app/Contents/MacOS/ClipQR" --smoke-test
 
 dmg="$dist/ClipQR-${version}-arm64.dmg"
-rm -f "$dmg"
-hdiutil create -volname "ClipQR" -srcfolder "$app" -ov -format UDZO "$dmg"
+dmg_rw="$root/build/macos/ClipQR-${version}-rw.dmg"
+dmg_stage="$root/build/macos/dmg_stage"
+rm -rf "$dmg_stage" "$dmg_rw" "$dmg"
+mkdir -p "$dmg_stage"
+cp -R "$app" "$dmg_stage/ClipQR.app"
+ln -s /Applications "$dmg_stage/Applications"
+
+hdiutil create -volname "ClipQR" -srcfolder "$dmg_stage" -ov -format UDRW "$dmg_rw"
+
+# Apply clean Finder drag-and-drop layout when a GUI session is available;
+# fall back gracefully in headless CI without failing the build.
+if attach_out="$(hdiutil attach -readwrite -noverify -noautoopen "$dmg_rw" 2>/dev/null)"; then
+  mount_dir="$(echo "$attach_out" | awk -F'\t' '/\/Volumes\// {print $NF; exit}')"
+  if [[ -n "$mount_dir" && -d "$mount_dir" ]]; then
+    osascript >/dev/null 2>&1 <<OSA || true
+tell application "Finder"
+  tell disk "ClipQR"
+    open
+    set current view of container window of disk "ClipQR" to icon view
+    set toolbar visible of container window of disk "ClipQR" to false
+    set statusbar visible of container window of disk "ClipQR" to false
+    set bounds of container window of disk "ClipQR" to {200, 120, 740, 440}
+    set viewOptions to the icon view options of container window of disk "ClipQR"
+    set arrangement of viewOptions to not arranged
+    set icon size of viewOptions to 112
+    set position of item "ClipQR.app" of container window of disk "ClipQR" to {145, 155}
+    set position of item "Applications" of container window of disk "ClipQR" to {395, 155}
+    close
+    open
+    update without registering applications
+    delay 1
+  end tell
+end tell
+OSA
+    sync
+    hdiutil detach "$mount_dir" -quiet || hdiutil detach "$mount_dir" -force -quiet || true
+  fi
+fi
+
+hdiutil convert "$dmg_rw" -format UDZO -imagekey zlib-level=9 -o "$dmg"
+rm -rf "$dmg_stage" "$dmg_rw"
 echo "Build output: $app"
 echo "$dmg"

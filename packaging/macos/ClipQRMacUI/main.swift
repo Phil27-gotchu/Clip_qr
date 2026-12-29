@@ -25,6 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        if offerMoveToApplicationsIfOnDiskImage() {
+            return
+        }
 
         let args = CommandLine.arguments
         let pythonPath = Self.argValue("--python", in: args) ?? "/usr/bin/python3"
@@ -255,6 +258,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent("clipqr_mac_bridge.py")
         return cwd.path
+    }
+
+    private func offerMoveToApplicationsIfOnDiskImage() -> Bool {
+        var url = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        while url.path != "/" && url.pathExtension != "app" {
+            url.deleteLastPathComponent()
+        }
+        guard url.pathExtension == "app",
+              url.path.hasPrefix("/Volumes/"),
+              !FileManager.default.isWritableFile(atPath: url.deletingLastPathComponent().path),
+              let appsDir = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first else {
+            return false
+        }
+
+        let destURL = appsDir.appendingPathComponent(url.lastPathComponent)
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Move ClipQR to Applications?"
+        alert.informativeText = "ClipQR is running from the disk image. Move it to your Applications folder so it stays installed after you eject the disk image."
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Move to Applications")
+        alert.addButton(withTitle: "Not Now")
+
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            return false
+        }
+
+        do {
+            let fm = FileManager.default
+            if fm.fileExists(atPath: destURL.path) {
+                try fm.trashItem(at: destURL, resultingItemURL: nil)
+            }
+            try fm.copyItem(at: url, to: destURL)
+            let config = NSWorkspace.OpenConfiguration()
+            NSWorkspace.shared.openApplication(at: destURL, configuration: config) { _, _ in
+                DispatchQueue.main.async {
+                    NSApp.terminate(nil)
+                }
+            }
+            return true
+        } catch {
+            let errAlert = NSAlert(error: error)
+            errAlert.runModal()
+            return false
+        }
     }
 }
 
