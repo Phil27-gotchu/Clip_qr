@@ -2,7 +2,7 @@
 
 ClipQR shows a QR code of the current clipboard text so you can open a link on your phone. Copy or pick a single file, or share the Wi-Fi this device is using, and ClipQR makes a QR for that.
 
-<img width="1919" height="1129" alt="Pasted image" src="https://github.com/user-attachments/assets/d9ab510f-1a98-40f5-ae3f-49b7b999c900" />
+
 
 Repository: https://github.com/Phil27-gotchu/clip_qr
 
