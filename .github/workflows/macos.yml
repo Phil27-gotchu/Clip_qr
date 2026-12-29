@@ -1,6 +1,8 @@
 name: macOS
 
 on:
+  push:
+    tags: ["v*.*.*"]
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
@@ -11,11 +13,31 @@ permissions:
 jobs:
   test:
     runs-on: macos-15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Select build version
+        id: version
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          version="0.0.0"
+          publish="false"
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            if [[ ! "$TAG_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Release tags must match vX.Y.Z." >&2
+              exit 1
+            fi
+            version="${TAG_NAME#v}"
+            publish="true"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
       - run: python -m pip install -r requirements-macos.txt
       - run: python -m unittest discover -s tests
       - run: node --experimental-vm-modules --test tests/test_gnome_online.mjs
@@ -31,9 +53,11 @@ jobs:
       - name: Install Python packaging dependencies
         run: python -m pip install -r requirements-macos.txt
       - name: Build unsigned Apple Silicon app and dmg
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
         run: |
           chmod +x packaging/macos/build.sh
-          ./packaging/macos/build.sh 0.0.0
+          ./packaging/macos/build.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
           name: ClipQR-macos-arm64-${{ github.run_id }}
@@ -41,3 +65,32 @@ jobs:
             dist/ClipQR.app
             dist/ClipQR-*-arm64.dmg
           if-no-files-found: error
+
+  release:
+    if: needs.test.outputs.publish == 'true'
+    needs: [test, package]
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ClipQR-macos-arm64-${{ github.run_id }}
+          path: dist
+      - name: Publish dmg to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          dmg="dist/ClipQR-${VERSION}-arm64.dmg"
+          if [[ ! -f "$dmg" ]]; then
+            echo "Missing release artifact: $dmg" >&2
+            exit 1
+          fi
+          repo="$GITHUB_REPOSITORY"
+          tag="v${VERSION}"
+          if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            gh release upload "$tag" "$dmg" --repo "$repo" --clobber
+          elif ! gh release create "$tag" "$dmg" --repo "$repo" --target "$GITHUB_SHA" --title "ClipQR $tag" --generate-notes; then
+            gh release upload "$tag" "$dmg" --repo "$repo" --clobber
+          fi
