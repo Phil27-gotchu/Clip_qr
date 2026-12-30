@@ -242,6 +242,11 @@ class MacUINonFunctionalTests(unittest.TestCase):
         self.assertIn("panel.backgroundColor = .clear", main_src)
         self.assertIn("panel.isOpaque = false", main_src)
         self.assertIn("img.isTemplate = true", main_src)
+        # Must register Edit menu so Cmd+V paste works in TextField/SecureField
+        self.assertIn("installEditMenu()", main_src)
+        self.assertIn("NSText.paste(_:)", main_src)
+        # Web link screen autofills copied http/https URL
+        self.assertIn("NSPasteboard.general.string(forType: .string)", views_src)
 
 
 class MacPackagingAndEjectTests(unittest.TestCase):

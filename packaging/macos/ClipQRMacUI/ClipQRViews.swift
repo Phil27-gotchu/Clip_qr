@@ -175,6 +175,13 @@ final class ClipQRViewModel: ObservableObject {
 
     func openWebLink() {
         linkError = nil
+        if let clip = NSPasteboard.general.string(forType: .string)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           clip.lowercased().hasPrefix("http://") || clip.lowercased().hasPrefix("https://") {
+            linkInput = clip
+        } else {
+            linkInput = ""
+        }
         route = .link
     }
 
