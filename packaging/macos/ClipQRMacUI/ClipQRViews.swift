@@ -24,6 +24,7 @@ final class ClipQRViewModel: ObservableObject {
     @Published var wifiNeedsPassword: Bool = true
     @Published var wifiPassword: String = ""
     @Published var wifiLoading: Bool = false
+    @Published var wifiEditingSSID: Bool = false
     @Published var wifiError: String?
     @Published var uploadStatus: String = "Preparing upload..."
     @Published var uploadFraction: Double?
@@ -206,6 +207,7 @@ final class ClipQRViewModel: ObservableObject {
         wifiError = nil
         wifiLoading = true
         wifiPassword = ""
+        wifiEditingSSID = false
         route = .wifi
         bridge.send(op: "detect_wifi") { [weak self] result in
             guard let self else { return }
@@ -216,7 +218,13 @@ final class ClipQRViewModel: ObservableObject {
                 self.wifiSecurity = (dict["security"] as? String) ?? "WPA"
                 self.wifiNeedsPassword = (dict["needs_password"] as? Bool) ?? true
                 self.wifiPassword = (dict["password"] as? String) ?? ""
+                self.wifiEditingSSID = self.wifiSSID.isEmpty
+                if !self.wifiNeedsPassword && !self.wifiSSID.isEmpty {
+                    self.createWifiQR()
+                }
             case .failure(let err):
+                self.wifiSSID = ""
+                self.wifiEditingSSID = true
                 self.wifiError = err.localizedDescription
             }
         }
@@ -709,20 +717,50 @@ struct ClipQRRootView: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Network name (SSID)")
+                    if !vm.wifiEditingSSID && !vm.wifiSSID.isEmpty {
+                        HStack(spacing: 10) {
+                            Image(systemName: "wifi")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(vm.wifiSSID)
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                                Text(vm.wifiSecurity)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Edit") {
+                                vm.wifiEditingSSID = true
+                            }
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        TextField("Wi-Fi name", text: $vm.wifiSSID)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 14))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
-                            )
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.accentColor)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(cardFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(cardBorder, lineWidth: 1)
+                        )
+                    } else {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Network name (SSID)")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            TextField("Wi-Fi name", text: $vm.wifiSSID)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 14))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
+                                )
+                        }
                     }
 
                     if vm.wifiNeedsPassword {
@@ -743,13 +781,14 @@ struct ClipQRRootView: View {
                                 .onSubmit {
                                     vm.createWifiQR()
                                 }
+                            Text("macOS does not share Keychain passwords automatically.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
                         }
                     }
 
                     if let err = vm.wifiError {
-                        Text(err)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.red)
+                        errorBanner(err)
                     }
                 }
             }
