@@ -520,13 +520,44 @@ def _launch_macos_swiftui():
             return None
         binary = out_bin
 
+    # Wrap in a minimal .app bundle when running from source so macOS honors
+    # Info.plist (NSLocationWhenInUseUsageDescription) for Wi-Fi SSID detection.
+    if not getattr(sys, "frozen", False):
+        app_bundle = root / "build" / "macos" / "ClipQRMacUI.app"
+        app_macos = app_bundle / "Contents" / "MacOS"
+        app_bin = app_macos / "ClipQRMacUI"
+        plist_path = app_bundle / "Contents" / "Info.plist"
+        app_macos.mkdir(parents=True, exist_ok=True)
+        if not app_bin.exists() or app_bin.stat().st_mtime < binary.stat().st_mtime:
+            shutil.copy2(binary, app_bin)
+            plist_path.write_text(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+                '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+                '<plist version="1.0"><dict>\n'
+                '<key>CFBundleIdentifier</key><string>dev.clipqr.ClipQR</string>\n'
+                '<key>CFBundleName</key><string>ClipQR</string>\n'
+                '<key>CFBundleExecutable</key><string>ClipQRMacUI</string>\n'
+                '<key>LSUIElement</key><true/>\n'
+                '<key>NSLocationWhenInUseUsageDescription</key>'
+                '<string>ClipQR uses Location access only to read the current Wi-Fi network name so you can share it as a QR code.</string>\n'
+                '</dict></plist>\n',
+                encoding="utf-8",
+            )
+            subprocess.run(["codesign", "--force", "--sign", "-", str(app_bundle)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        binary = app_bin
+
     cmd = [str(binary), "--python", sys.executable]
     if getattr(sys, "frozen", False):
         cmd.extend(["--bridge-arg", "--mac-bridge"])
     else:
         cmd.extend(["--bridge", str(bridge)])
-    proc = subprocess.run(cmd)
-    return proc.returncode
+    try:
+        proc = subprocess.run(cmd)
+        return proc.returncode
+    except KeyboardInterrupt:
+        return 0
 
 
 def main(argv=None):

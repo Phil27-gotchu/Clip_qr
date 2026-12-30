@@ -15,6 +15,26 @@ enum PanelRoute: Equatable {
 }
 
 @MainActor
+final class WifiLocationHelper: NSObject, CLLocationManagerDelegate {
+    let manager = CLLocationManager()
+    var onAuthorized: (() -> Void)?
+
+    override init() {
+        super.init()
+        manager.delegate = self
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        if status == .authorizedAlways || status == .authorized {
+            Task { @MainActor in
+                self.onAuthorized?()
+            }
+        }
+    }
+}
+
+@MainActor
 final class ClipQRViewModel: ObservableObject {
     @Published var route: PanelRoute = .home
     @Published var clipboardSubtitle: String = "Nothing copied yet."
@@ -39,7 +59,7 @@ final class ClipQRViewModel: ObservableObject {
     @Published var hoveredRow: String? = nil
 
     private let bridge: BridgeClient
-    private let locationManager = CLLocationManager()
+    private let wifiLocation = WifiLocationHelper()
     var onClosePanel: (() -> Void)?
     var onPickFile: ((@escaping (URL?) -> Void) -> Void)?
     var onSavePNG: ((NSImage, String) -> Void)?
@@ -51,6 +71,13 @@ final class ClipQRViewModel: ObservableObject {
         self.bridge.onUploadEvent = { [weak self] event, payload in
             Task { @MainActor in
                 self?.handleUploadEvent(event, payload: payload)
+            }
+        }
+        self.wifiLocation.onAuthorized = { [weak self] in
+            guard let self, case .wifi = self.route else { return }
+            if let native = self.detectNativeWifi() {
+                self.wifiError = nil
+                self.applyDetectedWifi(ssid: native.ssid, security: native.security)
             }
         }
     }
@@ -222,8 +249,8 @@ final class ClipQRViewModel: ObservableObject {
             return
         }
 
-        if locationManager.authorizationStatus == .notDetermined {
-            locationManager.requestWhenInUseAuthorization()
+        if wifiLocation.manager.authorizationStatus == .notDetermined {
+            wifiLocation.manager.requestWhenInUseAuthorization()
         }
 
         bridge.send(op: "detect_wifi") { [weak self] result in
