@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ClipQR – Instant QR codes from your clipboard, files, links and Wi-Fi</title>
+<meta name="description" content="ClipQR makes instant QR codes from clipboard text, links, files and Wi-Fi. Menu-bar app for macOS, tray app for Windows, GNOME extension and CLI for Linux. Free and open source (GPL-3.0).">
+<meta name="theme-color" content="#f5f5f7">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ClipQR – Copy it. Scan it.">
+<meta property="og:description" content="Clipboard, links, files and Wi-Fi to QR codes in one step. Free and open source for macOS, Windows and Linux.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230071e3'/><rect x='7' y='7' width='8' height='8' rx='2' fill='white'/><rect x='17' y='7' width='8' height='8' rx='2' fill='white'/><rect x='7' y='17' width='8' height='8' rx='2' fill='white'/></svg>">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "ClipQR",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "macOS (Apple silicon), Windows 10/11, Linux",
+  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "codeRepository": "https://github.com/Phil27-gotchu/clip_qr"
+}
+</script>
+<style>
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --bg: #ffffff;
+    --bg-alt: #f5f5f7;
+    --ink: #1d1d1f;
+    --ink-2: #6e6e73;
+    --ink-3: #86868b;
+    --line: #d2d2d7;
+    --accent: #0066cc;
+    --accent-link: #0066cc;
+    --ok: #1d7a3a;
+    --glass: rgba(255,255,255,.72);
+    --glow-1: #cfe6ff; --glow-2: #eadcff; --glow-3: #ffe3cc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000;
+      --bg-alt: #161617;
+      --ink: #f5f5f7;
+      --ink-2: #a1a1a6;
+      --ink-3: #7d7d82;
+      --line: #424245;
+      --accent: #2997ff;
+      --accent-link: #2997ff;
+      --ok: #30d158;
+      --glass: rgba(29,29,31,.72);
+      --glow-1: #0b3a7a; --glow-2: #3a1d6e; --glow-3: #5a2a12;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 100px; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font);
+    -webkit-font-smoothing: antialiased; font-size: 17px; line-height: 1.47; letter-spacing: -.011em;
+  }
+  a { color: var(--accent-link); }
+  .wrap { max-width: 1024px; margin: 0 auto; padding: 0 22px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+
+  /* Global nav */
+  .gnav {
+    position: sticky; top: 0; z-index: 50; height: 44px;
+    background: var(--glass); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+  }
+  .gnav .wrap { height: 100%; display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--ink); text-decoration: none; }
+  .brand-mark { width: 20px; height: 20px; border-radius: 5px; background: linear-gradient(160deg, #5eb0ff, #0a64e0); display: grid; place-items: center; }
+  .gnav-cta { font-size: 12px; font-weight: 500; text-decoration: none; background: var(--accent); color: #fff; padding: 4px 12px; border-radius: 999px; }
+
+  /* Sub-nav (like product pages with section links) */
+  .subnav {
+    position: sticky; top: 44px; z-index: 40; height: 52px; background: var(--glass);
+    backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: .5px solid var(--line);
+  }
+  .subnav .wrap { height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+  .subnav strong { font-size: 17px; font-weight: 600; letter-spacing: -.02em; white-space: nowrap; }
+  .subnav nav { display: flex; gap: 22px; overflow-x: auto; scrollbar-width: none; }
+  .subnav nav::-webkit-scrollbar { display: none; }
+  .subnav nav a { font-size: 13px; color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+  .subnav nav a:hover { color: var(--ink); }
+
+  /* Hero */
+  .hero { text-align: center; padding: 64px 0 0; }
+  .hero h1 { font-size: clamp(48px, 8vw, 84px); line-height: 1.03; font-weight: 600; letter-spacing: -.045em; margin: 0; }
+  .hero h1 span { display: block; color: var(--ink-3); }
+  .hero .tag { font-size: clamp(20px, 2.6vw, 28px); font-weight: 500; letter-spacing: -.02em; margin: 14px 0 0; color: var(--ink-2); }
+  .cta { display: flex; justify-content: center; gap: 22px; margin-top: 26px; flex-wrap: wrap; font-size: 19px; }
+  .cta a { text-decoration: none; }
+  .cta a.primary {
+    background: var(--accent); color: #fff; padding: 11px 22px; border-radius: 999px; font-size: 17px; font-weight: 500;
+  }
+  .cta a.primary:hover { filter: brightness(1.08); }
+  .cta a.link::after { content: " ›"; }
+  .hero-meta { font-size: 13px; color: var(--ink-3); margin-top: 18px; }
+
+  /* Hero visual: product window */
+  .hero-visual { margin: 48px auto 0; max-width: 940px; height: 440px; position: relative; overflow: hidden; border-radius: 28px 28px 0 0;
+    background:
+      radial-gradient(40% 55% at 20% 40%, var(--glow-1) 0%, transparent 70%),
+      radial-gradient(35% 50% at 80% 30%, var(--glow-2) 0%, transparent 70%),
+      radial-gradient(35% 45% at 60% 90%, var(--glow-3) 0%, transparent 70%),
+      var(--bg-alt);
+  }
+  .hero-visual .menubar {
+    position: absolute; top: 0; left: 0; right: 0; height: 26px; display: flex; justify-content: flex-end; align-items: center; gap: 14px;
+    padding: 0 14px; font-size: 12px; background: var(--glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  }
+  .menu-icon { width: 14px; height: 14px; border-radius: 3px; background: var(--ink); }
+  .panel {
+    position: absolute; top: 86px; left: 50%; transform: translateX(-50%); width: 300px; padding: 18px; border-radius: 18px;
+    background: var(--glass); backdrop-filter: saturate(180%) blur(40px); -webkit-backdrop-filter: saturate(180%) blur(40px);
+    border: .5px solid var(--line); box-shadow: 0 30px 60px -20px rgba(0,0,0,.3); text-align: center;
+  }
+  .panel h3 { margin: 0 0 2px; font-size: 15px; font-weight: 600; text-align: left; }
+  .panel p { margin: 0 0 12px; font-size: 12px; color: var(--ink-2); text-align: left; }
+  .qr { width: 164px; height: 164px; margin: 0 auto; background: #fff; border-radius: 10px; padding: 9px; }
+  .qr svg { width: 100%; height: 100%; display: block; }
+  .panel .url { font-size: 12px; color: var(--ink-2); margin-top: 10px; }
+
+  /* Feature rows: alternating text and visual, like product pages */
+  .feature { padding: 110px 0 0; text-align: center; }
+  .feature .kicker { font-size: 17px; font-weight: 600; color: var(--ink-2); margin: 0; }
+  .feature h2 { font-size: clamp(40px, 6vw, 64px); font-weight: 600; letter-spacing: -.04em; line-height: 1.06; margin: 6px 0 12px; }
+  .feature p.lede { font-size: clamp(18px, 2.2vw, 22px); color: var(--ink-2); max-width: 680px; margin: 0 auto; letter-spacing: -.015em; }
+  .feature .more { display: inline-block; margin-top: 14px; font-size: 19px; text-decoration: none; }
+  .feature .more::after { content: " ›"; }
+  .block { margin-top: 56px; border-radius: 28px; overflow: hidden; background: var(--bg-alt); padding: 56px 32px 48px; }
+  .block.dark { background: #000; color: #f5f5f7; }
+  .block .kicker-dark { color: #f5f5f7; }
+  .block.dark p { color: #a1a1a6; }
+  .block.dark .more { color: #2997ff; }
+  .block .visual { display: flex; justify-content: center; align-items: center; min-height: 260px; }
+  .tile-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
+  .tile {
+    background: var(--bg); border-radius: 22px; padding: 28px 24px; text-align: left;
+  }
+  .tile h4 { font-size: 21px; font-weight: 600; letter-spacing: -.02em; margin: 0 0 8px; }
+  .tile p { margin: 0; color: var(--ink-2); font-size: 15px; }
+  .tile .glyph { font-size: 26px; margin-bottom: 16px; color: var(--accent); }
+  .tile.big { grid-column: span 2; }
+
+  /* Demo block for the QR "clipboard" row */
+  .demo-card {
+    background: var(--bg); border-radius: 22px; padding: 26px; width: 320px; text-align: left; box-shadow: 0 14px 40px -18px rgba(0,0,0,.25);
+  }
+  .demo-card .qr { margin: 14px auto 10px; }
+  .demo-card .caption { font-size: 12px; color: var(--ink-2); text-align: center; }
+  .demo-card .label { font-size: 15px; font-weight: 600; }
+  .demo-card .sub { font-size: 13px; color: var(--ink-2); }
+
+  /* Platform cards: product "Compare models" feel */
+  .platforms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
+  .plat {
+    background: var(--bg-alt); border-radius: 26px; padding: 40px 30px 34px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .plat.is-you { box-shadow: inset 0 0 0 2px var(--accent); }
+  .plat h3 { font-size: 30px; font-weight: 600; letter-spacing: -.03em; margin: 0; }
+  .plat .req { font-size: 15px; color: var(--ink-2); }
+  .plat .you { font-size: 12px; font-weight: 600; color: var(--accent); }
+  .plat .cta-sm { margin-top: 18px; font-size: 17px; text-decoration: none; }
+  .plat .cta-sm::after { content: " ›"; }
+  .plat .btn-pill { margin-top: 16px; background: var(--accent); color: #fff; text-decoration: none; font-size: 15px; font-weight: 500; padding: 9px 20px; border-radius: 999px; }
+  .plat .alt { font-size: 13px; color: var(--ink-2); margin-top: 14px; }
+  .plat code { font: 12px var(--mono); background: var(--bg); padding: 2px 6px; border-radius: 6px; }
+  .plat .warn { font-size: 12px; color: var(--ink-2); margin-top: 12px; line-height: 1.4; }
+  .plat .warn sup { font-size: 9px; }
+
+  /* Compatibility list, like Apple's device list */
+  .compat { margin-top: 36px; border-top: .5px solid var(--line); padding-top: 22px; text-align: left; }
+  .compat h3 { font-size: 19px; font-weight: 600; letter-spacing: -.02em; margin: 0 0 14px; }
+  .compat ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; font-size: 14px; color: var(--ink-2); }
+  .compat li { padding: 8px 0; border-bottom: .5px solid var(--line); }
+  .compat li b { color: var(--ink); font-weight: 500; }
+
+  /* Stats */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 14px; }
+  .stat { background: var(--bg-alt); border-radius: 22px; padding: 28px 18px; text-align: center; }
+  .stat b { display: block; font-size: 42px; font-weight: 600; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 15px; color: var(--ink-2); }
+  .stat small { display: block; font-size: 12px; color: var(--ink-3); margin-top: 6px; }
+  .stats-note { text-align: center; font-size: 13px; color: var(--ink-3); margin-top: 16px; }
+
+  /* FAQ */
+  .faq { max-width: 760px; margin: 0 auto; }
+  details { border-bottom: .5px solid var(--line); padding: 20px 0; }
+  details summary { cursor: pointer; font-size: 19px; font-weight: 600; letter-spacing: -.02em; list-style: none; display: flex; justify-content: space-between; gap: 16px; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::after { content: "+"; color: var(--ink-3); font-size: 24px; line-height: 1; font-weight: 300; }
+  details[open] summary::after { content: "−"; }
+  details p { color: var(--ink-2); margin: 12px 0 0; font-size: 16px; }
+
+  /* Footnotes */
+  .footnotes { font-size: 12px; color: var(--ink-3); padding: 40px 0 20px; border-top: .5px solid var(--line); margin-top: 90px; }
+  .footnotes p { margin: 0 0 6px; }
+
+  /* Footer */
+  footer { font-size: 12px; color: var(--ink-3); background: var(--bg-alt); padding: 22px 0 28px; }
+  footer .cols { display: flex; flex-wrap: wrap; gap: 12px 22px; margin-bottom: 14px; }
+  footer .cols a { color: var(--ink-2); text-decoration: none; }
+  footer .cols a:hover { text-decoration: underline; }
+
+  @media (max-width: 900px) {
+    .tile-row, .platforms { grid-template-columns: 1fr; }
+    .tile.big { grid-column: auto; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .subnav nav { display: none; }
+    .hero-visual { height: 400px; }
+    .compat ul { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    .block { padding: 40px 18px; }
+    .panel { width: 260px; }
+    .hero-visual { height: 380px; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="gnav" aria-label="Global">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="ClipQR home">
+      <span class="brand-mark" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1.2" fill="#fff"/><rect x="9" y="2" width="5" height="5" rx="1.2" fill="#fff"/><rect x="2" y="9" width="5" height="5" rx="1.2" fill="#fff"/><rect x="9" y="9" width="5" height="5" rx="1.2" fill="#fff"/></svg></span>
+      ClipQR
+    </a>
+    <a class="gnav-cta" href="#platforms">Download</a>
+  </div>
+</header>
+
+<div class="subnav" aria-label="ClipQR sections">
+  <div class="wrap">
+    <strong>ClipQR</strong>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#platforms">Platforms</a>
+      <a href="#downloads">Downloads</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+  </div>
+</div>
+
+<main id="top">
+
+  <section class="hero wrap">
+    <h1>ClipQR<span>Copy it. Scan it.</span></h1>
+    <p class="tag">Your clipboard, on your phone.</p>
+    <div class="cta">
+      <a class="primary" id="primary-download" href="#platforms"><span id="primary-label">Download ClipQR</span></a>
+      <a class="link" href="https://github.com/Phil27-gotchu/clip_qr">View on GitHub</a>
+    </div>
+    <p class="hero-meta">Free and open source · macOS, Windows, Linux</p>
+
+    <div class="hero-visual" role="img" aria-label="ClipQR in the macOS menu bar showing a QR code">
+      <div class="menubar" aria-hidden="true"><span>Wi-Fi</span><span>Thu 10:24</span><span class="menu-icon"></span></div>
+      <div class="panel">
+        <h3>Clipboard</h3>
+        <p>Scan this code with your phone camera.</p>
+        <div class="qr">
+          <svg viewBox="0 0 21 21" shape-rendering="crispEdges" fill="#111" aria-hidden="true">
+            <rect x="0" y="0" width="7" height="7"/><rect x="1" y="1" width="5" height="5" fill="#fff"/><rect x="2" y="2" width="3" height="3"/>
+            <rect x="14" y="0" width="7" height="7"/><rect x="15" y="1" width="5" height="5" fill="#fff"/><rect x="16" y="2" width="3" height="3"/>
+            <rect x="0" y="14" width="7" height="7"/><rect x="1" y="15" width="5" height="5" fill="#fff"/><rect x="2" y="16" width="3" height="3"/>
+            <rect x="8" y="0" width="2" height="2"/><rect x="10" y="2" width="2" height="2"/><rect x="8" y="4" width="2" height="2"/>
+            <rect x="9" y="8" width="3" height="2"/><rect x="13" y="9" width="2" height="2"/><rect x="8" y="11" width="2" height="3"/>
+            <rect x="11" y="14" width="2" height="2"/><rect x="15" y="14" width="2" height="2"/><rect x="18" y="16" width="3" height="2"/>
+            <rect x="9" y="17" width="2" height="3"/><rect x="14" y="18" width="2" height="2"/>
+          </svg>
+        </div>
+        <div class="url">https://example.com</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features" class="wrap feature" style="padding-top:0">
+    <div class="block" style="margin-top:0">
+      <div class="visual">
+        <div class="demo-card" style="width:300px">
+          <div class="label">Clipboard</div>
+          <div class="sub">Nothing to set up. Copy, then open ClipQR.</div>
+          <div class="qr"><svg viewBox="0 0 21 21" shape-rendering="crispEdges" fill="#111" aria-hidden="true"><rect x="0" y="0" width="7" height="7"/><rect x="1" y="1" width="5" height="5" fill="#fff"/><rect x="2" y="2" width="3" height="3"/><rect x="14" y="0" width="7" height="7"/><rect x="15" y="1" width="5" height="5" fill="#fff"/><rect x="16" y="2" width="3" height="3"/><rect x="0" y="14" width="7" height="7"/><rect x="1" y="15" width="5" height="5" fill="#fff"/><rect x="2" y="16" width="3" height="3"/><rect x="9" y="8" width="3" height="2"/><rect x="13" y="9" width="2" height="2"/><rect x="8" y="11" width="2" height="3"/><rect x="11" y="14" width="2" height="2"/><rect x="15" y="14" width="2" height="2"/></svg></div>
+          <div class="caption">https://example.com</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tile-row">
+      <div class="tile"><div class="glyph">⧉</div><h4>Clipboard</h4><p>Copied text or a link becomes a code as soon as you open ClipQR.</p></div>
+      <div class="tile"><div class="glyph">▤</div><h4>Local files</h4><p>Share one file up to 200 MB over your Wi-Fi or LAN. The phone downloads it directly.</p></div>
+      <div class="tile"><div class="glyph">≋</div><h4>Wi-Fi</h4><p>Share the network you're on so guests can join. On Linux this needs NetworkManager.</p></div>
+    </div>
+  </section>
+
+  <section id="privacy" class="wrap feature" style="padding-top:0">
+    <div class="block dark">
+      <h2 style="font-size:clamp(36px,5.2vw,56px);font-weight:600;letter-spacing:-.04em;margin:0 0 12px;line-height:1.08;color:#f5f5f7">Your data, your call.</h2>
+      <p class="lede" style="margin:0 auto">Local sharing works over your own Wi-Fi or LAN. Nothing is uploaded unless you choose internet sharing, which sends the file to a third-party host after you confirm.</p>
+      <div class="tile-row" style="margin-top:36px">
+        <div class="tile" style="background:#1c1c1e;color:#f5f5f7"><h4 style="color:#f5f5f7">Local by default</h4><p style="color:#a1a1a6">Codes for text, links and files are built on your computer.</p></div>
+        <div class="tile" style="background:#1c1c1e;color:#f5f5f7"><h4 style="color:#f5f5f7">Open source</h4><p style="color:#a1a1a6">Read the code on GitHub under the GPL-3.0 license.</p></div>
+        <div class="tile" style="background:#1c1c1e;color:#f5f5f7"><h4 style="color:#f5f5f7">No account</h4><p style="color:#a1a1a6">Open the app and start. There's nothing to sign up for.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="platforms" class="wrap feature" style="padding-top:0">
+    <p class="kicker" style="color:var(--ink-2);font-size:17px;margin:0 0 6px;font-weight:600">Download</p>
+    <h2 style="font-size:clamp(40px,6vw,64px);font-weight:600;letter-spacing:-.04em;margin:0 0 10px;line-height:1.06">Available for three platforms.</h2>
+    <p class="lede" style="margin:0 auto">The version for your computer is highlighted. Every build is free.</p>
+
+    <div class="platforms">
+      <article class="plat" data-os="mac">
+        <span class="you" hidden>Your computer</span>
+        <h3>macOS</h3>
+        <span class="req">Apple silicon Macs</span>
+        <a class="btn-pill" id="mac-dmg-link" href="https://github.com/Phil27-gotchu/clip_qr/releases/download/v1.2.1/ClipQR-1.2.1-arm64.dmg">Download .dmg</a>
+        <p class="alt">Or: <code>brew install --cask Phil27-gotchu/clipqr/clipqr</code></p>
+        <p class="warn">Not yet notarized<sup>1</sup>. Run <code>xattr -cr /Applications/ClipQR.app</code> or right-click → Open.</p>
+      </article>
+      <article class="plat" data-os="windows">
+        <span class="you" hidden>Your computer</span>
+        <h3>Windows</h3>
+        <span class="req">Windows 10 or 11, 64-bit</span>
+        <a class="btn-pill" href="https://github.com/Phil27-gotchu/clip_qr/releases/latest">Download from Releases</a>
+        <p class="alt">Or Scoop: <code>scoop bucket add clipqr https://github.com/Phil27-gotchu/scoop-clipqr &amp;&amp; scoop install clipqr/clipqr</code></p>
+        <p class="warn">Installer, portable zip, or standalone exe.</p>
+      </article>
+      <article class="plat" data-os="linux">
+        <span class="you" hidden>Your computer</span>
+        <h3>Linux</h3>
+        <span class="req">GNOME extension and CLI</span>
+        <a class="btn-pill" href="https://github.com/Phil27-gotchu/clip_qr/raw/main/clipqr@phil27-gotchu.shell-extension.zip">Download GNOME extension</a>
+        <p class="alt"><a href="https://github.com/Phil27-gotchu/clip_qr/raw/main/clipqr">Get the clipqr CLI</a> for other desktops.</p>
+      </article>
+    </div>
+
+    <div class="compat">
+      <h3>What you need</h3>
+      <ul>
+        <li><b>macOS:</b> Apple silicon Mac. Intel Macs can run the project from source.</li>
+        <li><b>Windows:</b> Windows 10 or 11, 64-bit. Python is bundled in the installer.</li>
+        <li><b>GNOME:</b> GNOME Shell 45 to 51. NetworkManager for Wi-Fi.</li>
+        <li><b>Other Linux:</b> Python 3, plus wl-clipboard (Wayland) or xclip (X11).</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="downloads" class="wrap feature" style="padding-top:0">
+    <p class="kicker" style="color:var(--ink-2);font-size:17px;margin:0 0 6px;font-weight:600">Downloads</p>
+    <h2 style="font-size:clamp(40px,6vw,64px);font-weight:600;letter-spacing:-.04em;margin:0 0 10px;line-height:1.06">Live from GitHub.</h2>
+    <p class="lede" style="margin:0 auto">Counts update each time you load the page. Linux downloads aren't counted yet.</p>
+    <div class="stats">
+      <div class="stat"><b id="dl-mac">—</b><span>macOS</span><small>Release .dmg</small></div>
+      <div class="stat"><b id="dl-win">—</b><span>Windows</span><small>Installer, portable and standalone</small></div>
+      <div class="stat"><b id="stars">—</b><span>Stars</span><small>On GitHub</small></div>
+      <div class="stat"><b id="forks">—</b><span>Forks</span><small>On GitHub</small></div>
+    </div>
+  </section>
+
+  <section id="faq" class="wrap feature" style="padding-top:0">
+    <h2 style="font-size:clamp(40px,6vw,64px);font-weight:600;letter-spacing:-.04em;margin:0 0 30px;text-align:center;line-height:1.06">Questions.</h2>
+    <div class="faq">
+      <details>
+        <summary>Does ClipQR upload my files?</summary>
+        <p>Not by default. Local sharing serves the file from your computer over your Wi-Fi or LAN. Internet sharing uploads the file to a third-party host, but only after you pick it and confirm.</p>
+      </details>
+      <details>
+        <summary>Is it free?</summary>
+        <p>Yes. ClipQR is free and open source under the GPL-3.0 license.</p>
+      </details>
+      <details>
+        <summary>Why does macOS warn me when I open it?</summary>
+        <p>The current builds aren't notarized yet. Right-click the app, choose Open, and confirm. You can also read the source before you run it.</p>
+      </details>
+      <details>
+        <summary>Does it work on Intel Macs?</summary>
+        <p>Not as a packaged app yet. The current macOS build is for Apple silicon. Intel Macs can run it from source with Python 3.</p>
+      </details>
+    </div>
+
+    <div class="footnotes">
+      <p><sup>1</sup> ClipQR's macOS builds are currently unsigned and not notarized. macOS shows a warning on first launch until notarization is complete.</p>
+      <p>Internet sharing sends files to third-party hosts over HTTPS. Anyone with the link can access the file. Use local sharing for files you don't want to upload.</p>
+      <p>ClipQR is an independent open-source project and is not affiliated with Apple, Microsoft, or GNOME.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <a href="https://github.com/Phil27-gotchu/clip_qr">GitHub</a>
+      <a href="https://github.com/Phil27-gotchu/clip_qr/issues">Report an issue</a>
+      <a href="https://github.com/Phil27-gotchu/clip_qr/blob/main/LICENSE">License (GPL-3.0)</a>
+    </div>
+    <p style="margin:0">Copyright © 2026 ClipQR contributors.</p>
+  </div>
+</footer>
+
+<script>
+  const REPO = 'Phil27-gotchu/clip_qr';
+
+  // Highlight the download for the visitor's platform.
+  (function () {
+    const ua = navigator.userAgent || '';
+    const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+    let os = 'other';
+    if (/Mac|iPhone|iPad/i.test(plat) || /Macintosh/.test(ua)) os = 'mac';
+    else if (/Win/i.test(plat) || /Windows/.test(ua)) os = 'windows';
+    else if (/Linux|X11/i.test(plat) || /Linux/.test(ua)) os = 'linux';
+    const labels = { mac: 'Download for macOS', windows: 'Download for Windows', linux: 'Download for Linux' };
+    if (labels[os]) document.getElementById('primary-label').textContent = labels[os];
+    document.querySelectorAll('.plat').forEach(function (card) {
+      if (card.dataset.os === os) {
+        card.classList.add('is-you');
+        const t = card.querySelector('.you'); if (t) t.hidden = false;
+      }
+    });
+  })();
+
+  // Live counts from GitHub. Failures leave dashes; no numbers are invented.
+  (async function () {
+    const fmt = (n) => n.toLocaleString();
+    try {
+      const r = await fetch('https://api.github.com/repos/' + REPO, { headers: { Accept: 'application/vnd.github+json' } });
+      if (r.ok) {
+        const repo = await r.json();
+        document.getElementById('stars').textContent = fmt(repo.stargazers_count);
+        document.getElementById('forks').textContent = fmt(repo.forks_count);
+      }
+    } catch (e) {}
+    try {
+      const r = await fetch('https://api.github.com/repos/' + REPO + '/releases?per_page=100', { headers: { Accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw new Error('releases ' + r.status);
+      const releases = await r.json();
+      let mac = 0, win = 0, latestMacDmg = null;
+      releases.forEach(function (rel) {
+        (rel.assets || []).forEach(function (a) {
+          const n = a.name || '';
+          if (/arm64\.dmg$/i.test(n)) {
+            mac += a.download_count;
+            if (!latestMacDmg && !rel.prerelease && !rel.draft && a.browser_download_url) {
+              latestMacDmg = a.browser_download_url;
+            }
+          }
+          else if (/(Setup|Portable|Standalone).*\.(exe|zip)$/i.test(n)) win += a.download_count;
+        });
+      });
+      if (latestMacDmg) {
+        const dmgLink = document.getElementById('mac-dmg-link');
+        if (dmgLink) dmgLink.href = latestMacDmg;
+      }
+      document.getElementById('dl-mac').textContent = fmt(mac);
+      document.getElementById('dl-win').textContent = fmt(win);
+    } catch (e) {}
+  })();
+</script>
+</body>
+</html>
