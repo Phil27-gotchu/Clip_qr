@@ -1,5 +1,7 @@
 import AppKit
 import Combine
+import CoreLocation
+import CoreWLAN
 import Foundation
 import SwiftUI
 
@@ -25,6 +27,8 @@ final class ClipQRViewModel: ObservableObject {
     @Published var wifiPassword: String = ""
     @Published var wifiLoading: Bool = false
     @Published var wifiEditingSSID: Bool = false
+    @Published var wifiRememberPassword: Bool = false
+    @Published var wifiShowPassword: Bool = false
     @Published var wifiError: String?
     @Published var uploadStatus: String = "Preparing upload..."
     @Published var uploadFraction: Double?
@@ -35,6 +39,7 @@ final class ClipQRViewModel: ObservableObject {
     @Published var hoveredRow: String? = nil
 
     private let bridge: BridgeClient
+    private let locationManager = CLLocationManager()
     var onClosePanel: (() -> Void)?
     var onPickFile: ((@escaping (URL?) -> Void) -> Void)?
     var onSavePNG: ((NSImage, String) -> Void)?
@@ -208,34 +213,85 @@ final class ClipQRViewModel: ObservableObject {
         wifiLoading = true
         wifiPassword = ""
         wifiEditingSSID = false
+        wifiShowPassword = false
         route = .wifi
+
+        if let native = detectNativeWifi() {
+            applyDetectedWifi(ssid: native.ssid, security: native.security)
+            wifiLoading = false
+            return
+        }
+
+        if locationManager.authorizationStatus == .notDetermined {
+            locationManager.requestWhenInUseAuthorization()
+        }
+
         bridge.send(op: "detect_wifi") { [weak self] result in
             guard let self else { return }
             self.wifiLoading = false
+            if let native = self.detectNativeWifi() {
+                self.applyDetectedWifi(ssid: native.ssid, security: native.security)
+                return
+            }
             switch result {
             case .success(let dict):
-                self.wifiSSID = (dict["ssid"] as? String) ?? ""
-                self.wifiSecurity = (dict["security"] as? String) ?? "WPA"
-                self.wifiNeedsPassword = (dict["needs_password"] as? Bool) ?? true
-                self.wifiPassword = (dict["password"] as? String) ?? ""
-                self.wifiEditingSSID = self.wifiSSID.isEmpty
-                if !self.wifiNeedsPassword && !self.wifiSSID.isEmpty {
-                    self.createWifiQR()
-                }
+                let ssid = (dict["ssid"] as? String) ?? ""
+                let security = (dict["security"] as? String) ?? "WPA"
+                self.applyDetectedWifi(ssid: ssid, security: security)
             case .failure(let err):
                 self.wifiSSID = ""
                 self.wifiEditingSSID = true
+                self.wifiRememberPassword = false
                 self.wifiError = err.localizedDescription
             }
         }
     }
 
+    private func applyDetectedWifi(ssid: String, security: String) {
+        self.wifiSSID = ssid
+        self.wifiSecurity = security
+        self.wifiNeedsPassword = security != "nopass"
+        let saved = self.savedWifiPassword(for: ssid)
+        if let saved, !saved.isEmpty {
+            self.wifiPassword = saved
+            self.wifiRememberPassword = true
+        } else {
+            self.wifiPassword = ""
+            self.wifiRememberPassword = false
+        }
+        self.wifiEditingSSID = ssid.isEmpty
+        if !self.wifiNeedsPassword && !ssid.isEmpty {
+            self.createWifiQR()
+        }
+    }
+
+    private func detectNativeWifi() -> (ssid: String, security: String)? {
+        guard let iface = CWWiFiClient.shared().interface(),
+              let rawSSID = iface.ssid()?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawSSID.isEmpty,
+              rawSSID != "<redacted>" else {
+            return nil
+        }
+        let sec: String
+        switch iface.security() {
+        case .none:
+            sec = "nopass"
+        case .WEP:
+            sec = "WEP"
+        default:
+            sec = "WPA"
+        }
+        return (rawSSID, sec)
+    }
+
     func createWifiQR() {
         wifiError = nil
+        let ssid = wifiSSID.trimmingCharacters(in: .whitespacesAndNewlines)
+        saveWifiPassword(wifiRememberPassword ? wifiPassword : nil, for: ssid)
         bridge.send(
             op: "qr_for_wifi",
             params: [
-                "ssid": wifiSSID,
+                "ssid": ssid,
                 "security": wifiSecurity,
                 "password": wifiPassword
             ]
@@ -251,6 +307,23 @@ final class ClipQRViewModel: ObservableObject {
                 self.wifiError = err.localizedDescription
             }
         }
+    }
+
+    private func savedWifiPassword(for ssid: String) -> String? {
+        guard !ssid.isEmpty else { return nil }
+        let dict = UserDefaults.standard.dictionary(forKey: "savedWifiPasswords") as? [String: String]
+        return dict?[ssid]
+    }
+
+    private func saveWifiPassword(_ password: String?, for ssid: String) {
+        guard !ssid.isEmpty else { return }
+        var dict = (UserDefaults.standard.dictionary(forKey: "savedWifiPasswords") as? [String: String]) ?? [:]
+        if let password, !password.isEmpty {
+            dict[ssid] = password
+        } else {
+            dict.removeValue(forKey: ssid)
+        }
+        UserDefaults.standard.set(dict, forKey: "savedWifiPasswords")
     }
 
     func copyQRImage(_ qr: QRResult) {
@@ -764,25 +837,45 @@ struct ClipQRRootView: View {
                     }
 
                     if vm.wifiNeedsPassword {
-                        VStack(alignment: .leading, spacing: 4) {
+                        VStack(alignment: .leading, spacing: 6) {
                             Text("Password (\(vm.wifiSecurity))")
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(.secondary)
-                            SecureField("Enter Wi-Fi password", text: $vm.wifiPassword)
+                            HStack(spacing: 6) {
+                                Group {
+                                    if vm.wifiShowPassword {
+                                        TextField("Enter Wi-Fi password", text: $vm.wifiPassword)
+                                    } else {
+                                        SecureField("Enter Wi-Fi password", text: $vm.wifiPassword)
+                                    }
+                                }
                                 .textFieldStyle(.plain)
                                 .font(.system(size: 14))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .strokeBorder(Color.accentColor.opacity(0.75), lineWidth: 1.5)
-                                )
                                 .onSubmit {
                                     vm.createWifiQR()
                                 }
-                            Text("macOS does not share Keychain passwords automatically.")
-                                .font(.system(size: 11))
+
+                                Button {
+                                    vm.wifiShowPassword.toggle()
+                                } label: {
+                                    Image(systemName: vm.wifiShowPassword ? "eye.slash" : "eye")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .help(vm.wifiShowPassword ? "Hide password" : "Show password")
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(Color.accentColor.opacity(0.75), lineWidth: 1.5)
+                            )
+
+                            Toggle("Remember password for this network", isOn: $vm.wifiRememberPassword)
+                                .toggleStyle(.checkbox)
+                                .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
                         }
                     }
