@@ -7,7 +7,7 @@ ClipQR shows a QR code of the current clipboard text so you can open a link on y
 Repository: https://github.com/Phil27-gotchu/clip_qr
 
 On GNOME, use the Shell extension. On Windows, use the tray app, standalone launchers, or CLI. On macOS, use the menu-bar app or the standalone `clipqr` command. On other Linux desktops, use the standalone `clipqr` command. By default, files are shared over the same Wi-Fi or LAN. Choose **Share over the internet…** or use `clipqr --online` to send a file across networks. On Linux, **Share Wi-Fi** and `clipqr --wifi` need NetworkManager (`nmcli`); the Windows GUI uses Windows WLAN, and the Mac panel detects the current network name and asks you to type the password.
-
+[![Architecture diagram of phil27-gotchu/clip_qr](https://gitdiagram.com/phil27-gotchu/clip_qr/diagram.png)](https://gitdiagram.com/phil27-gotchu/clip_qr?utm_source=readme&utm_medium=picture)
 ClipQR shares one regular file at a time. Local sharing supports up to 200 MiB. Internet sharing supports up to 2 GB, subject to the [upload hosts' limits](#internet-sharing).
 
 ## Quick install by platform
