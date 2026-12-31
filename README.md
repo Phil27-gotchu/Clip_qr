@@ -361,8 +361,9 @@ which pbpaste osascript
 Opening the menu-bar panel reads the clipboard and shows the QR immediately. Copy a single file in Finder (`Command-C`) to share it on the same Wi-Fi; close the panel to stop that local share.
 
 - Choose **Local file** to pick one file, then **Local network** or **Internet**.
-- Choose **Wi-Fi network** to detect the current SSID. Type the password yourself; ClipQR does not read Keychain.
-- Use **Copy QR code** to copy the QR as an image.
+- Choose **Web link** to create a QR for an `http(s)` URL (auto-fills if one is already on your clipboard).
+- Choose **Wi-Fi network** to detect the current SSID. ClipQR does not read Keychain; type the password yourself (with an optional **Remember password for this network** checkbox).
+- Use **Copy QR code** to copy the QR as an image, or **Save PNG** to save it.
 
 If a phone cannot open a local file link, allow incoming connections if macOS Firewall prompts, and keep both devices on the same Wi-Fi.
 
