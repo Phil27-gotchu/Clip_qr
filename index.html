@@ -669,21 +669,80 @@
     });
   });
 
-  // Live counts from GitHub. Failures leave dashes; no numbers are invented.
+  // Live counts from static docs/stats.json (rate-limit-proof) with 15-min
+  // localStorage cache and GitHub API fallback.
   (async function () {
     var REPO = 'Phil27-gotchu/clip_qr';
-    var fmt = function (n) { return n.toLocaleString(); };
+    var CACHE_KEY = 'clipqr-stats-v1';
+    var TTL_MS = 15 * 60 * 1000;
+    var fmt = function (n) { return typeof n === 'number' ? n.toLocaleString() : '—'; };
+
+    function applyStats(s) {
+      if (!s) return;
+      if (typeof s.stars === 'number') document.getElementById('stars').textContent = fmt(s.stars);
+      if (typeof s.forks === 'number') document.getElementById('forks').textContent = fmt(s.forks);
+      if (typeof s.dl_mac === 'number') document.getElementById('dl-mac').textContent = fmt(s.dl_mac);
+      if (typeof s.dl_win === 'number') document.getElementById('dl-win').textContent = fmt(s.dl_win);
+      if (s.latest_tag) {
+        var verEl = document.getElementById('latest-version');
+        if (verEl) verEl.textContent = s.latest_tag;
+      }
+      if (s.mac_dmg_url) {
+        var dmgLink = document.getElementById('mac-dmg-link');
+        if (dmgLink) dmgLink.href = s.mac_dmg_url;
+      }
+      if (s.win_exe_url) {
+        var exeLink = document.getElementById('win-exe-link');
+        if (exeLink) exeLink.href = s.win_exe_url;
+      }
+    }
+
+    function readCache(allowStale) {
+      try {
+        var raw = localStorage.getItem(CACHE_KEY);
+        if (!raw) return null;
+        var parsed = JSON.parse(raw);
+        if (!parsed || !parsed.data) return null;
+        if (!allowStale && Date.now() - (parsed.ts || 0) > TTL_MS) return null;
+        return parsed.data;
+      } catch (e) { return null; }
+    }
+
+    function writeCache(data) {
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data: data }));
+      } catch (e) {}
+    }
+
+    var cached = readCache(false);
+    if (cached) {
+      applyStats(cached);
+      return;
+    }
+
+    // 1. Prefer static docs/stats.json (updated by GitHub Actions, never rate-limited).
     try {
-      var r = await fetch('https://api.github.com/repos/' + REPO, { headers: { Accept: 'application/vnd.github+json' } });
-      if (r.ok) {
-        var repo = await r.json();
-        document.getElementById('stars').textContent = fmt(repo.stargazers_count);
-        document.getElementById('forks').textContent = fmt(repo.forks_count);
+      var sr = await fetch('docs/stats.json', { cache: 'no-cache' });
+      if (sr.ok) {
+        var statsData = await sr.json();
+        applyStats(statsData);
+        writeCache(statsData);
+        return;
       }
     } catch (e) {}
+
+    // 2. Fallback to GitHub API if docs/stats.json is unavailable.
+    var stale = readCache(true);
+    if (stale) applyStats(stale);
     try {
-      var rr = await fetch('https://api.github.com/repos/' + REPO + '/releases?per_page=100', { headers: { Accept: 'application/vnd.github+json' } });
-      if (!rr.ok) throw new Error('releases ' + rr.status);
+      var headers = { Accept: 'application/vnd.github+json' };
+      var results = await Promise.all([
+        fetch('https://api.github.com/repos/' + REPO, { headers: headers }),
+        fetch('https://api.github.com/repos/' + REPO + '/releases?per_page=100', { headers: headers })
+      ]);
+      var r = results[0], rr = results[1];
+      if (!r.ok || !rr.ok) throw new Error('github api ' + r.status + '/' + rr.status);
+      var repo = await r.json();
       var releases = await rr.json();
       var mac = 0, win = 0, latestMacDmg = null, latestWinExe = null, latestTag = null;
       releases.forEach(function (rel) {
@@ -697,8 +756,7 @@
             if (!latestMacDmg && !rel.prerelease && !rel.draft && a.browser_download_url) {
               latestMacDmg = a.browser_download_url;
             }
-          }
-          else if (/(Setup|Portable|Standalone).*\.(exe|zip)$/i.test(n)) {
+          } else if (/(Setup|Portable|Standalone).*\.(exe|zip)$/i.test(n)) {
             win += a.download_count;
             if (!latestWinExe && /Setup.*\.exe$/i.test(n) && !rel.prerelease && !rel.draft && a.browser_download_url) {
               latestWinExe = a.browser_download_url;
@@ -706,20 +764,17 @@
           }
         });
       });
-      if (latestTag) {
-        var verEl = document.getElementById('latest-version');
-        if (verEl) verEl.textContent = latestTag;
-      }
-      if (latestMacDmg) {
-        var dmgLink = document.getElementById('mac-dmg-link');
-        if (dmgLink) dmgLink.href = latestMacDmg;
-      }
-      if (latestWinExe) {
-        var exeLink = document.getElementById('win-exe-link');
-        if (exeLink) exeLink.href = latestWinExe;
-      }
-      document.getElementById('dl-mac').textContent = fmt(mac);
-      document.getElementById('dl-win').textContent = fmt(win);
+      var fresh = {
+        stars: repo.stargazers_count,
+        forks: repo.forks_count,
+        dl_mac: mac,
+        dl_win: win,
+        latest_tag: latestTag,
+        mac_dmg_url: latestMacDmg,
+        win_exe_url: latestWinExe
+      };
+      applyStats(fresh);
+      writeCache(fresh);
     } catch (e) {}
   })();
 </script>

@@ -1,0 +1,9 @@
+{
+  "stars": 3,
+  "forks": 3,
+  "dl_mac": 9,
+  "dl_win": 29,
+  "latest_tag": "v1.2.2",
+  "mac_dmg_url": "https://github.com/Phil27-gotchu/Clip_qr/releases/download/v1.2.2/ClipQR-1.2.2-arm64.dmg",
+  "win_exe_url": "https://github.com/Phil27-gotchu/Clip_qr/releases/download/v1.2.2/ClipQR-Setup-1.2.2-x64.exe"
+}

@@ -1,0 +1,72 @@
+name: Update Website Stats
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  release:
+    types: [published, edited, deleted]
+  watch:
+    types: [started]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-stats:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch GitHub repo and release stats
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+
+          repo_name = os.environ["REPO"]
+          repo = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo_name}"], text=True))
+          releases = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo_name}/releases?per_page=100"], text=True))
+
+          mac = win = 0
+          latest_tag = mac_dmg_url = win_exe_url = None
+          for rel in releases:
+              if not latest_tag and not rel.get("prerelease") and not rel.get("draft"):
+                  latest_tag = rel.get("tag_name")
+              for a in rel.get("assets") or []:
+                  n = a.get("name") or ""
+                  if re.search(r"arm64\.dmg$", n, re.I):
+                      mac += a.get("download_count", 0)
+                      if not mac_dmg_url and not rel.get("prerelease") and not rel.get("draft"):
+                          mac_dmg_url = a.get("browser_download_url")
+                  elif re.search(r"(Setup|Portable|Standalone).*\.(exe|zip)$", n, re.I):
+                      win += a.get("download_count", 0)
+                      if not win_exe_url and re.search(r"Setup.*\.exe$", n, re.I) and not rel.get("prerelease") and not rel.get("draft"):
+                          win_exe_url = a.get("browser_download_url")
+
+          stats = {
+              "stars": repo.get("stargazers_count", 0),
+              "forks": repo.get("forks_count", 0),
+              "dl_mac": mac,
+              "dl_win": win,
+              "latest_tag": latest_tag,
+              "mac_dmg_url": mac_dmg_url,
+              "win_exe_url": win_exe_url,
+          }
+          os.makedirs("docs", exist_ok=True)
+          with open("docs/stats.json", "w", encoding="utf-8") as f:
+              json.dump(stats, f, indent=2)
+              f.write("\n")
+          PY
+      - name: Commit updated stats if changed
+        run: |
+          if git diff --quiet docs/stats.json; then
+            echo "Stats unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/stats.json
+          git commit -m "Update website release stats"
+          git push
