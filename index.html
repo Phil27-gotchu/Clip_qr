@@ -124,8 +124,17 @@
 
   /* hero */
   .hero { padding: 44px 22px 0; }
-  .hero h1 { font-size: clamp(36px, 4.4vw, 46px); letter-spacing: -.045em; }
-  .hero .line { font-size: 17px; color: var(--ink-2); margin: 9px 0 0; max-width: 520px; }
+  .masthead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 26px 44px; align-items: end; }
+  .hero h1 { font-size: clamp(48px, 7.4vw, 92px); line-height: .92; letter-spacing: -.052em; }
+  .hero .line { font-size: 18px; color: var(--ink-2); margin: 14px 0 0; max-width: 44ch; }
+  .facts {
+    display: grid; grid-template-columns: auto auto; gap: 7px 20px; margin: 0; justify-self: end;
+    font-size: 12.5px; padding-top: 13px; border-top: .5px solid var(--line);
+  }
+  .facts dt { color: var(--ink-3); }
+  .facts dd { margin: 0; color: var(--ink); font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+  .facts a { color: var(--ink); }
+  .facts a:hover { color: var(--accent); text-decoration: underline; }
   .board { display: grid; grid-template-columns: 344px 1fr; gap: 24px; margin: 30px 0 0; align-items: start; }
 
   /* source chooser */
@@ -142,6 +151,11 @@
   .pick .nm { font-size: 14.5px; font-weight: 500; letter-spacing: -.015em; }
   .pick .dt { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 212px; }
   .pick .chev { width: 14px; height: 14px; margin-left: auto; color: var(--ink-3); opacity: 0; }
+  .chip {
+    display: inline-block; margin-left: 7px; padding: 1px 8px; border-radius: 999px;
+    border: .5px solid var(--line); color: var(--ink-3); font-size: 10.5px; font-weight: 500;
+    letter-spacing: 0; vertical-align: 1px; white-space: nowrap;
+  }
   .pick[aria-pressed="true"] { background: var(--bg); box-shadow: 0 1px 3px rgba(0, 0, 0, .08); }
   .pick[aria-pressed="true"] .chev { opacity: 1; }
   .pick[aria-pressed="true"] .lead { color: var(--accent); }
@@ -152,7 +166,6 @@
     background: var(--accent); color: #fff; font-size: 15px; font-weight: 500; margin: 16px 6px 0;
   }
   .dl-cta:hover { filter: brightness(1.08); }
-  .plats { font-size: 12.5px; color: var(--ink-3); margin: 12px 6px 0; }
 
   /* product surface + the app panel */
   .evidence {
@@ -283,6 +296,9 @@
     .irow { grid-template-columns: 1fr; gap: 12px; }
     .rel-tbl { grid-template-columns: 1fr; }
     .why-grid, .steps { grid-template-columns: 1fr; }
+    .masthead { grid-template-columns: 1fr; gap: 16px; }
+    .facts { justify-self: stretch; grid-template-columns: auto 1fr; }
+    .facts dd { text-align: left; }
     .nav nav { display: none; }
     .dark { padding: 28px 20px; }
     .tbl th:nth-child(4), .tbl td:nth-child(4) { display: none; }
@@ -324,8 +340,18 @@
 
 <main id="top">
   <div class="wrap hero">
-    <h1>ClipQR</h1>
-    <p class="line">Turn something on this computer into a QR code for your phone.</p>
+    <div class="masthead">
+      <div>
+        <h1>ClipQR</h1>
+        <p class="line">Turn something on this computer into a QR code for your phone.</p>
+      </div>
+      <dl class="facts">
+        <dt>Latest release</dt><dd><span id="latest-version">v1.2.2</span></dd>
+        <dt>License</dt><dd>GPL-3.0</dd>
+        <dt>Runs on</dt><dd>macOS, Windows, Linux</dd>
+        <dt>Source</dt><dd><a href="https://github.com/Phil27-gotchu/clip_qr">GitHub</a></dd>
+      </dl>
+    </div>
 
     <div class="board">
       <div class="picker" role="group" aria-label="Share mode shown in the panel">
@@ -345,7 +371,7 @@
 
         <button class="pick" type="button" aria-pressed="false" data-target="link">
           <svg class="ic lead" aria-hidden="true"><use href="#i-link"/></svg>
-          <span class="txt"><span class="nm">Web link</span></span>
+          <span class="txt"><span class="nm">Web link<span class="chip">macOS · Windows</span></span></span>
           <svg class="ic chev" aria-hidden="true"><use href="#i-chevron-right"/></svg>
         </button>
 
@@ -360,7 +386,6 @@
         <a class="dl-cta" id="primary-download" href="#install">
           <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg><span id="primary-label">Download ClipQR</span>
         </a>
-        <p class="plats">macOS menu bar · Windows tray · GNOME extension · <span id="latest-version">v1.2.2</span> · GPL-3.0</p>
       </div>
 
       <div class="evidence" aria-hidden="true">
@@ -667,7 +692,7 @@
   var MODE_COPY = {
     clipboard: 'The panel opens, reads what you copied, and shows the code for it. A copied address becomes the code for that page.',
     file: 'Pick one file and ClipQR serves it from this computer. The QR opens a link that saves the file on the phone under its original name.',
-    link: 'Type an address and get its QR code, so a page reaches the phone without being typed there.',
+    link: 'Type an address and get its QR code, so a page reaches the phone without being typed there. Available on macOS and Windows. The GNOME extension starts from the clipboard, a file, or Wi-Fi.',
     wifi: 'ClipQR writes the SSID, the security type and the password into one join code. The password is typed here, never read from the keychain.'
   };
   var SCREENS = ['clipboard', 'file', 'link', 'wifi'];

@@ -94,6 +94,8 @@ Share Wi-Fi:
 
 If this device is not on Wi-Fi, or the password cannot be read, ClipQR shows a short error instead of a QR.
 
+The **Web link** picker is in the macOS menu-bar app and the Windows tray app, not in the GNOME extension. On GNOME, copy the address first — the QR icon makes a code from clipboard text. The CLI takes an address directly with `python3 ./clipqr --text "https://example.com"`.
+
 ## Other Linux desktops
 
 Use the standalone `clipqr` command on KDE, XFCE, Arch, Hyprland, Sway, and other non-GNOME desktops. It does not need GNOME Shell. It prints a QR in the terminal.
