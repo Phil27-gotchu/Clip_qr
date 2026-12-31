@@ -61,5 +61,6 @@ app = BUNDLE(
         "LSUIElement": True,
         "NSHighResolutionCapable": True,
         "NSRequiresAquaSystemAppearance": False,
+        "NSLocationWhenInUseUsageDescription": "ClipQR uses Location access only to read the current Wi-Fi network name so you can share it as a QR code.",
     },
 )
