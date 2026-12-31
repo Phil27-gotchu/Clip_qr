@@ -8,3 +8,4 @@ dist/
 packaging/windows/clipqr.ico
 packaging/macos/clipqr.icns
 packaging/macos/ClipQR.iconset/
+.DS_Store
