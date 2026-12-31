@@ -172,6 +172,23 @@
   .plat code { font: 12px var(--mono); background: var(--bg); padding: 2px 6px; border-radius: 6px; }
   .plat .warn { font-size: 12px; color: var(--ink-2); margin-top: 12px; line-height: 1.4; }
   .plat .warn sup { font-size: 9px; }
+  .cmd-box {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    width: 100%; margin-top: 12px; padding: 8px 10px;
+    background: var(--bg); border: .5px solid var(--line); border-radius: 10px;
+    text-align: left;
+  }
+  .cmd-box code {
+    font: 11.5px/1.4 var(--mono); background: none; padding: 0; border-radius: 0;
+    overflow-x: auto; white-space: nowrap; scrollbar-width: none; color: var(--ink);
+  }
+  .cmd-box code::-webkit-scrollbar { display: none; }
+  .copy-btn {
+    flex-shrink: 0; border: 0; background: var(--bg-alt); color: var(--ink-2);
+    font: 500 11.5px var(--font); padding: 4px 10px; border-radius: 999px; cursor: pointer;
+  }
+  .copy-btn:hover { color: var(--ink); }
+  .copy-btn[data-copied="true"] { color: var(--ok); }
 
   /* Compatibility list, like Apple's device list */
   .compat { margin-top: 36px; border-top: .5px solid var(--line); padding-top: 22px; text-align: left; }
@@ -257,7 +274,7 @@
       <a class="primary" id="primary-download" href="#platforms"><span id="primary-label">Download ClipQR</span></a>
       <a class="link" href="https://github.com/Phil27-gotchu/clip_qr">View on GitHub</a>
     </div>
-    <p class="hero-meta">Free and open source · macOS, Windows, Linux</p>
+    <p class="hero-meta">Free and open source · <span id="latest-version">v1.2.2</span> · macOS, Windows, Linux</p>
 
     <div class="hero-visual" role="img" aria-label="ClipQR in the macOS menu bar showing a QR code">
       <div class="menubar" aria-hidden="true"><span>Wi-Fi</span><span>Thu 10:24</span><span class="menu-icon"></span></div>
@@ -322,23 +339,33 @@
         <h3>macOS</h3>
         <span class="req">Apple silicon Macs</span>
         <a class="btn-pill" id="mac-dmg-link" href="https://github.com/Phil27-gotchu/clip_qr/releases/download/v1.2.2/ClipQR-1.2.2-arm64.dmg">Download .dmg</a>
-        <p class="alt">Or: <code>brew install --cask Phil27-gotchu/clipqr/clipqr</code></p>
-        <p class="warn">Not yet notarized<sup>1</sup>. Run <code>xattr -cr /Applications/ClipQR.app</code> or right-click → Open.</p>
+        <div class="cmd-box">
+          <code>brew install --cask Phil27-gotchu/clipqr/clipqr &amp;&amp; xattr -cr /Applications/ClipQR.app</code>
+          <button class="copy-btn" type="button" data-copy="brew install --cask Phil27-gotchu/clipqr/clipqr &amp;&amp; xattr -cr /Applications/ClipQR.app">Copy</button>
+        </div>
+        <p class="warn">Not yet notarized<sup>1</sup>. Right-click → Open if prompted on first launch.</p>
       </article>
       <article class="plat" data-os="windows">
         <span class="you" hidden>Your computer</span>
         <h3>Windows</h3>
         <span class="req">Windows 10 or 11, 64-bit</span>
-        <a class="btn-pill" href="https://github.com/Phil27-gotchu/clip_qr/releases/latest">Download from Releases</a>
-        <p class="alt">Or Scoop: <code>scoop bucket add clipqr https://github.com/Phil27-gotchu/scoop-clipqr &amp;&amp; scoop install clipqr/clipqr</code></p>
-        <p class="warn">Installer, portable zip, or standalone exe.</p>
+        <a class="btn-pill" id="win-exe-link" href="https://github.com/Phil27-gotchu/clip_qr/releases/download/v1.2.2/ClipQR-Setup-1.2.2-x64.exe">Download Installer</a>
+        <div class="cmd-box">
+          <code>scoop bucket add clipqr https://github.com/Phil27-gotchu/scoop-clipqr; scoop install clipqr/clipqr</code>
+          <button class="copy-btn" type="button" data-copy="scoop bucket add clipqr https://github.com/Phil27-gotchu/scoop-clipqr; scoop install clipqr/clipqr">Copy</button>
+        </div>
+        <p class="warn"><a href="https://github.com/Phil27-gotchu/clip_qr/releases/latest">All Windows builds</a> (Installer, Portable, Standalone).</p>
       </article>
       <article class="plat" data-os="linux">
         <span class="you" hidden>Your computer</span>
         <h3>Linux</h3>
         <span class="req">GNOME extension and CLI</span>
         <a class="btn-pill" href="https://github.com/Phil27-gotchu/clip_qr/raw/main/clipqr@phil27-gotchu.shell-extension.zip">Download GNOME extension</a>
-        <p class="alt"><a href="https://github.com/Phil27-gotchu/clip_qr/raw/main/clipqr">Get the clipqr CLI</a> for other desktops.</p>
+        <div class="cmd-box">
+          <code>git clone https://github.com/Phil27-gotchu/clip_qr.git &amp;&amp; install -m 755 clip_qr/clipqr ~/.local/bin/clipqr</code>
+          <button class="copy-btn" type="button" data-copy="git clone https://github.com/Phil27-gotchu/clip_qr.git &amp;&amp; install -m 755 clip_qr/clipqr ~/.local/bin/clipqr">Copy</button>
+        </div>
+        <p class="warn"><a href="https://github.com/Phil27-gotchu/clip_qr/raw/main/clipqr">Get the clipqr CLI</a> for Hyprland, Wayland, KDE, X11.</p>
       </article>
     </div>
 
@@ -427,6 +454,23 @@
     });
   })();
 
+  // Copy command buttons.
+  document.querySelectorAll('.copy-btn').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      const text = btn.dataset.copy || '';
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        btn.textContent = 'Copied!';
+        btn.dataset.copied = 'true';
+        setTimeout(function () {
+          btn.textContent = 'Copy';
+          delete btn.dataset.copied;
+        }, 1500);
+      } catch (e) {}
+    });
+  });
+
   // Live counts from GitHub. Failures leave dashes; no numbers are invented.
   (async function () {
     const fmt = (n) => n.toLocaleString();
@@ -442,8 +486,11 @@
       const r = await fetch('https://api.github.com/repos/' + REPO + '/releases?per_page=100', { headers: { Accept: 'application/vnd.github+json' } });
       if (!r.ok) throw new Error('releases ' + r.status);
       const releases = await r.json();
-      let mac = 0, win = 0, latestMacDmg = null;
+      let mac = 0, win = 0, latestMacDmg = null, latestWinExe = null, latestTag = null;
       releases.forEach(function (rel) {
+        if (!latestTag && !rel.prerelease && !rel.draft && rel.tag_name) {
+          latestTag = rel.tag_name;
+        }
         (rel.assets || []).forEach(function (a) {
           const n = a.name || '';
           if (/arm64\.dmg$/i.test(n)) {
@@ -452,12 +499,25 @@
               latestMacDmg = a.browser_download_url;
             }
           }
-          else if (/(Setup|Portable|Standalone).*\.(exe|zip)$/i.test(n)) win += a.download_count;
+          else if (/(Setup|Portable|Standalone).*\.(exe|zip)$/i.test(n)) {
+            win += a.download_count;
+            if (!latestWinExe && /Setup.*\.exe$/i.test(n) && !rel.prerelease && !rel.draft && a.browser_download_url) {
+              latestWinExe = a.browser_download_url;
+            }
+          }
         });
       });
+      if (latestTag) {
+        const verEl = document.getElementById('latest-version');
+        if (verEl) verEl.textContent = latestTag;
+      }
       if (latestMacDmg) {
         const dmgLink = document.getElementById('mac-dmg-link');
         if (dmgLink) dmgLink.href = latestMacDmg;
+      }
+      if (latestWinExe) {
+        const exeLink = document.getElementById('win-exe-link');
+        if (exeLink) exeLink.href = latestWinExe;
       }
       document.getElementById('dl-mac').textContent = fmt(mac);
       document.getElementById('dl-win').textContent = fmt(win);
