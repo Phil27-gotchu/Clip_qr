@@ -96,7 +96,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta property="og:image" content="https://phil27-gotchu.github.io/clip_qr/docs/assets/clipqr-mac-figma.png">
 <meta name="twitter:image" content="https://phil27-gotchu.github.io/clip_qr/docs/assets/clipqr-mac-figma.png">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230071e3'/><rect x='7' y='7' width='8' height='8' rx='2' fill='white'/><rect x='17' y='7' width='8' height='8' rx='2' fill='white'/><rect x='7' y='17' width='8' height='8' rx='2' fill='white'/></svg>">
+<link rel="icon" href="docs/assets/clipqr-logo.svg" type="image/svg+xml">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -180,10 +180,7 @@
   }
   .nav .wrap { height: 100%; display: flex; align-items: center; gap: 20px; }
   .brand { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--ink); margin-right: auto; }
-  .brand-mark {
-    width: 21px; height: 21px; border-radius: 6px; display: grid; place-items: center;
-    background: linear-gradient(160deg, #5eb0ff, #0a64e0);
-  }
+  .brand-mark { width: 22px; height: 22px; display: block; flex: none; }
   .nav nav { display: flex; gap: 22px; }
   .nav nav a { font-size: 13px; color: var(--ink-2); }
   .nav nav a:hover { color: var(--ink); }
@@ -476,7 +473,7 @@
 <header class="nav" aria-label="Global">
   <div class="wrap">
     <a class="brand" href="#top">
-      <span class="brand-mark" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1.2" fill="#fff"/><rect x="9" y="2" width="5" height="5" rx="1.2" fill="#fff"/><rect x="2" y="9" width="5" height="5" rx="1.2" fill="#fff"/><rect x="9" y="9" width="5" height="5" rx="1.2" fill="#fff"/></svg></span>
+      <img class="brand-mark" src="docs/assets/clipqr-logo.svg" alt="" width="22" height="22">
       ClipQR
     </a>
     <nav>

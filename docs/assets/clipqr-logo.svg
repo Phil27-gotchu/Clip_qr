@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <clipPath id="qr-clip">
+      <rect x="18" y="24" width="84" height="84" rx="14"/>
+    </clipPath>
+    <linearGradient id="wood-a" x1="66" y1="12" x2="114" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f2cf84"/>
+      <stop offset="1" stop-color="#c99546"/>
+    </linearGradient>
+    <linearGradient id="wood-b" x1="74" y1="22" x2="120" y2="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#e3b664"/>
+      <stop offset="1" stop-color="#b57d32"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Faceted indigo/periwinkle QR square -->
+  <g clip-path="url(#qr-clip)">
+    <rect x="18" y="24" width="42" height="42" fill="#c7c9f2"/>
+    <rect x="60" y="24" width="42" height="42" fill="#8b90d6"/>
+    <rect x="18" y="66" width="42" height="42" fill="#232459"/>
+    <rect x="60" y="66" width="42" height="42" fill="#5e62b5"/>
+    <polygon points="18,24 60,24 60,66" fill="#d8daf8" opacity="0.55"/>
+    <polygon points="18,108 60,66 60,108" fill="#181942" opacity="0.65"/>
+    <rect x="31" y="37" width="58" height="58" rx="4" fill="#414491" opacity="0.55"/>
+    <rect x="31" y="37" width="29" height="29" fill="#323578"/>
+    <rect x="40" y="46" width="20" height="20" fill="#d5d7f7"/>
+    <rect x="60" y="66" width="29" height="29" fill="#2b2d6b" opacity="0.7"/>
+    <polygon points="44,82 60,66 76,82" fill="#1d1e4d"/>
+  </g>
+
+  <!-- Subtle shadow under clothespin -->
+  <path d="M56 54 L99 11 L115 27 L72 70 Z" fill="#0f1030" opacity="0.22"/>
+
+  <!-- Wooden clothespin -->
+  <g transform="rotate(-45 84 40)">
+    <rect x="52" y="28" width="60" height="10" rx="3" fill="url(#wood-a)"/>
+    <rect x="52" y="40" width="60" height="10" rx="3" fill="url(#wood-b)"/>
+    <circle cx="80" cy="39" r="5" fill="#d8a84e" stroke="#8a5d1c" stroke-width="1.5"/>
+    <circle cx="80" cy="39" r="2.2" fill="#f7df9c"/>
+    <path d="M68 33 L80 39 L68 45" stroke="#8a5d1c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
