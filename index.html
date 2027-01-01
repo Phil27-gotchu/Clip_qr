@@ -262,6 +262,54 @@
   .step h3 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
   .step p { margin: 5px 0 0; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
 
+  /* contribute & contributors */
+  .contrib-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 24px; }
+  .cstep { border: .5px solid var(--line); border-radius: 16px; padding: 18px 20px; }
+  .cstep .num { display: inline-block; font-size: 11.5px; font-weight: 600; color: var(--accent); margin-bottom: 5px; }
+  .cstep h3 { margin: 0; font-size: 15.5px; font-weight: 600; letter-spacing: -.015em; }
+  .cstep p { margin: 5px 0 0; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+  .cstep code { font: 11.5px var(--mono); background: var(--bg-alt); padding: 1px 5px; border-radius: 5px; }
+  .contrib-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 18px; }
+  .spotlight {
+    display: flex; gap: 18px; align-items: flex-start; margin-top: 24px;
+    background: var(--bg-alt); border-radius: 20px; padding: 22px 24px;
+  }
+  .spotlight img { width: 64px; height: 64px; border-radius: 50%; flex: none; object-fit: cover; border: .5px solid var(--line); }
+  .spotlight h3 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
+  .spotlight .role { display: block; font-size: 12.5px; color: var(--accent); font-weight: 500; margin-top: 2px; }
+  .spotlight p { margin: 8px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+  .spotlight-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .c-pill {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500;
+    padding: 5px 11px; border-radius: 999px; background: var(--bg); color: var(--ink);
+    border: .5px solid var(--line);
+  }
+  .c-pill:hover { border-color: var(--ink-3); }
+  .contrib-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+  .ccard { background: var(--bg-alt); border-radius: 18px; padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .ccard-top { display: flex; align-items: center; gap: 12px; }
+  .ccard-av { position: relative; flex: none; }
+  .ccard-av img { width: 46px; height: 46px; border-radius: 50%; display: block; object-fit: cover; border: .5px solid var(--line); }
+  .ccard-badge {
+    position: absolute; right: -4px; bottom: -2px; min-width: 20px; height: 20px; padding: 0 5px;
+    border-radius: 999px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 600;
+    display: grid; place-items: center; border: 2px solid var(--bg-alt); font-variant-numeric: tabular-nums;
+  }
+  .ccard h3 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.015em; }
+  .ccard .handle { font-size: 12px; color: var(--ink-3); }
+  .pr-list { display: flex; flex-direction: column; gap: 7px; }
+  .pr-item {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+    font-size: 12.5px; line-height: 1.4; color: var(--ink-2); background: var(--bg);
+    padding: 8px 10px; border-radius: 10px; border: .5px solid var(--line);
+  }
+  .pr-item:hover { color: var(--ink); border-color: var(--ink-3); }
+  .pr-tag {
+    flex: none; font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+    background: var(--bg-alt); color: var(--ok);
+  }
+  .pr-tag.open { color: var(--accent); }
+
   /* release activity */
   .rel-tbl { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; margin: 24px 0 0; }
   .rel-tbl div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 13px 0; border-bottom: .5px solid var(--line); font-size: 14px; }
@@ -296,6 +344,8 @@
     .irow { grid-template-columns: 1fr; gap: 12px; }
     .rel-tbl { grid-template-columns: 1fr; }
     .why-grid, .steps { grid-template-columns: 1fr; }
+    .contrib-steps, .contrib-grid { grid-template-columns: 1fr; }
+    .spotlight { flex-direction: column; }
     .masthead { grid-template-columns: 1fr; gap: 16px; }
     .facts { justify-self: stretch; grid-template-columns: auto 1fr; }
     .facts dd { text-align: left; }
@@ -328,6 +378,8 @@
       <a href="#why">Why ClipQR</a>
       <a href="#sharing">Sharing</a>
       <a href="#install">Install</a>
+      <a href="#contribute">Contribute</a>
+      <a href="#contributors">Contributors</a>
       <a href="#faq">FAQ</a>
     </nav>
     <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false">
@@ -600,6 +652,132 @@
       <div><span>Forks<small>On GitHub</small></span><b id="forks">—</b></div>
     </div>
     <p class="note">Linux downloads are not counted yet. A dash means the API did not answer.</p>
+  </section>
+
+  <section class="wrap" id="contribute">
+    <h2>Contribute</h2>
+    <p class="sub">ClipQR is GPL-3.0 open source across Python, SwiftUI, GNOME JavaScript, and shell packaging. Pick an issue, test on your hardware, or open a PR.</p>
+    <div class="contrib-steps">
+      <div class="cstep">
+        <span class="num">01</span>
+        <h3>Fork &amp; clone</h3>
+        <p>Fork <code>Phil27-gotchu/clip_qr</code> and create a feature branch from <code>main</code>.</p>
+      </div>
+      <div class="cstep">
+        <span class="num">02</span>
+        <h3>Run the test suite</h3>
+        <p>Run <code>python3 -m unittest discover -s tests</code> and <code>node --experimental-vm-modules --test tests/test_gnome_online.mjs</code>.</p>
+      </div>
+      <div class="cstep">
+        <span class="num">03</span>
+        <h3>Test on your desktop</h3>
+        <p>Verify on macOS (SwiftUI menu bar), Windows 10/11 (tray flyout), or Linux (GNOME Shell 45–51 / Wayland / X11).</p>
+      </div>
+      <div class="cstep">
+        <span class="num">04</span>
+        <h3>Open a pull request</h3>
+        <p>Keep PRs focused and include screenshots or test output for UI changes. Windows &amp; macOS CI runs automatically.</p>
+      </div>
+    </div>
+    <div class="cmd" style="margin-top:16px">
+      <code>git clone https://github.com/Phil27-gotchu/clip_qr.git &amp;&amp; cd clip_qr &amp;&amp; python3 -m unittest discover -s tests</code>
+      <button type="button" data-copy="git clone https://github.com/Phil27-gotchu/clip_qr.git &amp;&amp; cd clip_qr &amp;&amp; python3 -m unittest discover -s tests">Copy</button>
+    </div>
+    <div class="contrib-bar">
+      <a class="mini" href="https://github.com/Phil27-gotchu/clip_qr/issues">Browse open issues</a>
+      <a class="mini ghost" href="https://github.com/Phil27-gotchu/clip_qr/pulls">View pull requests</a>
+    </div>
+  </section>
+
+  <section class="wrap" id="contributors">
+    <h2>Contributors</h2>
+    <p class="sub">The people building ClipQR across macOS, Windows, and Linux.</p>
+
+    <article class="spotlight">
+      <img src="https://avatars.githubusercontent.com/u/250325602?v=4" alt="Phil27-gotchu" width="64" height="64" loading="lazy" decoding="async">
+      <div>
+        <h3>Philip (@Phil27-gotchu)</h3>
+        <span class="role">Creator &amp; Lead Maintainer · 68 commits</span>
+        <p>Created ClipQR's GNOME Shell extension, standalone CLI, cross-platform desktop packaging, and the Homebrew &amp; Scoop distribution taps.</p>
+        <div class="spotlight-links">
+          <a class="c-pill" href="https://github.com/Phil27-gotchu">GitHub</a>
+          <a class="c-pill" href="https://github.com/Phil27-gotchu/clip_qr">clip_qr</a>
+          <a class="c-pill" href="https://github.com/Phil27-gotchu/homebrew-clipqr">homebrew-clipqr</a>
+          <a class="c-pill" href="https://github.com/Phil27-gotchu/scoop-clipqr">scoop-clipqr</a>
+        </div>
+      </div>
+    </article>
+
+    <div class="contrib-grid">
+      <article class="ccard">
+        <div class="ccard-top">
+          <div class="ccard-av">
+            <img src="https://avatars.githubusercontent.com/u/173230065?v=4" alt="meroCX" width="46" height="46" loading="lazy" decoding="async">
+            <span class="ccard-badge">12</span>
+          </div>
+          <div>
+            <h3>Meherwan Parate</h3>
+            <span class="handle">@meroCX · macOS SwiftUI</span>
+          </div>
+        </div>
+        <div class="pr-list">
+          <a class="pr-item" href="https://github.com/Phil27-gotchu/clip_qr/pull/11">
+            <span>PR #11: Native macOS SwiftUI &amp; Liquid Glass UI</span>
+            <span class="pr-tag">Merged</span>
+          </a>
+          <a class="pr-item" href="https://github.com/Phil27-gotchu/clip_qr/pull/12">
+            <span>PR #12: Drag-and-drop .dmg &amp; auto-eject</span>
+            <span class="pr-tag">Merged</span>
+          </a>
+          <a class="pr-item" href="https://github.com/Phil27-gotchu/clip_qr/pull/13">
+            <span>PR #13: Wi-Fi auto-detect &amp; Web link paste</span>
+            <span class="pr-tag">Merged</span>
+          </a>
+        </div>
+      </article>
+
+      <article class="ccard">
+        <div class="ccard-top">
+          <div class="ccard-av">
+            <img src="https://avatars.githubusercontent.com/u/66945520?v=4" alt="Neeraj029" width="46" height="46" loading="lazy" decoding="async">
+            <span class="ccard-badge">7</span>
+          </div>
+          <div>
+            <h3>Neeraj S</h3>
+            <span class="handle">@Neeraj029 · Internet &amp; Receive</span>
+          </div>
+        </div>
+        <div class="pr-list">
+          <a class="pr-item" href="https://github.com/Phil27-gotchu/clip_qr/pull/1">
+            <span>PR #1: Internet file sharing with provider failover</span>
+            <span class="pr-tag">Merged</span>
+          </a>
+          <a class="pr-item" href="https://github.com/Phil27-gotchu/clip_qr/pull/8">
+            <span>PR #8: Mobile-to-PC Receive &amp; security audit</span>
+            <span class="pr-tag open">Open</span>
+          </a>
+        </div>
+      </article>
+
+      <article class="ccard">
+        <div class="ccard-top">
+          <div class="ccard-av">
+            <img src="https://avatars.githubusercontent.com/u/180611249?v=4" alt="atybdot" width="46" height="46" loading="lazy" decoding="async">
+            <span class="ccard-badge">3</span>
+          </div>
+          <div>
+            <h3>ateeb a.</h3>
+            <span class="handle">@atybdot · GNOME Extension</span>
+          </div>
+        </div>
+        <div class="pr-list">
+          <a class="pr-item" href="https://github.com/Phil27-gotchu/clip_qr/pull/9">
+            <span>PR #9: GNOME clipboard file sharing &amp; QR edge-case fixes</span>
+            <span class="pr-tag">Merged</span>
+          </a>
+        </div>
+      </article>
+    </div>
   </section>
 
   <section class="wrap" id="faq">
