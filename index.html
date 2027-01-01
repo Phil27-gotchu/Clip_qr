@@ -16,10 +16,19 @@
     } catch (e) {}
   })();
 
-  // Language switcher backed by Google Translate widget.
+  // Language menu backed by Google Translate widget.
   (function () {
-    var sel = document.getElementById('lang-select');
-    if (!sel) return;
+    var menu = document.getElementById('lang-menu');
+    var trigger = document.getElementById('lang-trigger');
+    var list = document.getElementById('lang-list');
+    var flagEl = document.getElementById('lang-flag');
+    var labelEl = document.getElementById('lang-label');
+    if (!menu || !trigger || !list) return;
+
+    function setOpen(open) {
+      list.hidden = !open;
+      trigger.setAttribute('aria-expanded', String(open));
+    }
     function setCookie(lang) {
       var val = lang === 'en' ? '' : '/en/' + lang;
       document.cookie = 'googtrans=' + val + ';path=/';
@@ -27,22 +36,51 @@
         document.cookie = 'googtrans=' + val + ';path=/;domain=' + location.hostname;
       }
     }
+    function markActive(lang) {
+      list.querySelectorAll('.lang-opt').forEach(function (btn) {
+        var active = btn.dataset.lang === lang;
+        if (active) {
+          btn.setAttribute('aria-current', 'true');
+          flagEl.textContent = btn.dataset.flag;
+          labelEl.textContent = btn.dataset.name;
+        } else {
+          btn.removeAttribute('aria-current');
+        }
+      });
+    }
+
     var m = document.cookie.match(/(?:^|;\s*)googtrans=\/en\/([^;]+)/);
-    if (m && m[1]) sel.value = m[1];
-    sel.addEventListener('change', function () {
-      var lang = sel.value;
-      setCookie(lang);
-      if (lang === 'en') {
-        location.reload();
-        return;
-      }
-      var combo = document.querySelector('.goog-te-combo');
-      if (combo) {
-        combo.value = lang;
-        combo.dispatchEvent(new Event('change'));
-      } else {
-        location.reload();
-      }
+    if (m && m[1]) markActive(m[1]);
+
+    trigger.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setOpen(list.hidden);
+    });
+    document.addEventListener('click', function (e) {
+      if (!menu.contains(e.target)) setOpen(false);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') setOpen(false);
+    });
+
+    list.querySelectorAll('.lang-opt').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var lang = btn.dataset.lang;
+        markActive(lang);
+        setOpen(false);
+        setCookie(lang);
+        if (lang === 'en') {
+          location.reload();
+          return;
+        }
+        var combo = document.querySelector('.goog-te-combo');
+        if (combo) {
+          combo.value = lang;
+          combo.dispatchEvent(new Event('change'));
+        } else {
+          location.reload();
+        }
+      });
     });
   })();
   function googleTranslateElementInit() {
@@ -157,12 +195,29 @@
   .nav-sponsor .heart { color: #db2777; }
   .nav-dl { font-size: 13px; font-weight: 500; background: var(--accent); color: #fff; padding: 7px 15px; border-radius: 8px; }
   .nav-dl:hover { filter: brightness(1.08); }
-  .lang-select {
+  .lang-menu { position: relative; flex: none; }
+  .lang-trigger {
+    display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px;
     font: 500 12.5px var(--font); color: var(--ink); background: transparent;
-    border: .5px solid var(--line); border-radius: 8px; padding: 6px 10px;
-    cursor: pointer; max-width: 122px;
+    border: .5px solid var(--line); border-radius: 8px; cursor: pointer;
   }
-  .lang-select:hover { background: var(--hover); border-color: var(--ink-3); }
+  .lang-trigger:hover { background: var(--hover); border-color: var(--ink-3); }
+  .lang-trigger .lang-chev { width: 12px; height: 12px; color: var(--ink-2); transition: transform .18s ease; }
+  .lang-trigger[aria-expanded="true"] .lang-chev { transform: rotate(180deg); }
+  .lang-list {
+    position: absolute; top: calc(100% + 8px); right: 0; z-index: 60;
+    min-width: 176px; margin: 0; padding: 6px; list-style: none;
+    background: var(--bg); border: .5px solid var(--line); border-radius: 14px;
+    box-shadow: 0 18px 42px -12px rgba(0, 0, 0, .28);
+  }
+  .lang-opt {
+    display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 10px;
+    border: 0; border-radius: 8px; background: transparent; color: var(--ink-2);
+    font: 500 13px var(--font); text-align: left; cursor: pointer;
+  }
+  .lang-opt:hover { background: var(--hover); color: var(--ink); }
+  .lang-opt[aria-current="true"] { background: var(--bg-alt); color: var(--accent); font-weight: 600; }
+  .lang-flag { font-size: 14px; line-height: 1; }
   body { top: 0 !important; }
   .goog-te-banner-frame, .skiptranslate, #google_translate_element { display: none !important; }
   .theme-toggle {
@@ -439,20 +494,27 @@
     <a class="nav-sponsor" href="https://github.com/sponsors/Phil27-gotchu" target="_blank" rel="noopener">
       <svg class="ic heart" aria-hidden="true"><use href="#i-heart"/></svg>Sponsor
     </a>
-    <select id="lang-select" class="lang-select notranslate" aria-label="Select language">
-      <option value="en">English</option>
-      <option value="es">Español</option>
-      <option value="fr">Français</option>
-      <option value="de">Deutsch</option>
-      <option value="pt">Português</option>
-      <option value="it">Italiano</option>
-      <option value="ja">日本語</option>
-      <option value="ko">한국어</option>
-      <option value="zh-CN">中文 (简体)</option>
-      <option value="hi">हिन्दी</option>
-      <option value="ar">العربية</option>
-      <option value="ru">Русский</option>
-    </select>
+    <div class="lang-menu notranslate" id="lang-menu">
+      <button type="button" class="lang-trigger" id="lang-trigger" aria-expanded="false" aria-haspopup="true" aria-label="Language">
+        <span class="lang-flag" id="lang-flag">🇺🇸</span>
+        <span id="lang-label">English</span>
+        <svg class="lang-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <ul class="lang-list" id="lang-list" hidden>
+        <li><button type="button" class="lang-opt" data-lang="en" data-flag="🇺🇸" data-name="English" aria-current="true"><span class="lang-flag">🇺🇸</span><span>English</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="es" data-flag="🇪🇸" data-name="Español"><span class="lang-flag">🇪🇸</span><span>Español</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="fr" data-flag="🇫🇷" data-name="Français"><span class="lang-flag">🇫🇷</span><span>Français</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="de" data-flag="🇩🇪" data-name="Deutsch"><span class="lang-flag">🇩🇪</span><span>Deutsch</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="pt" data-flag="🇵🇹" data-name="Português"><span class="lang-flag">🇵🇹</span><span>Português</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="it" data-flag="🇮🇹" data-name="Italiano"><span class="lang-flag">🇮🇹</span><span>Italiano</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="ja" data-flag="🇯🇵" data-name="日本語"><span class="lang-flag">🇯🇵</span><span>日本語</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="ko" data-flag="🇰🇷" data-name="한국어"><span class="lang-flag">🇰🇷</span><span>한국어</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="zh-CN" data-flag="🇨🇳" data-name="中文 (简体)"><span class="lang-flag">🇨🇳</span><span>中文 (简体)</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="hi" data-flag="🇮🇳" data-name="हिन्दी"><span class="lang-flag">🇮🇳</span><span>हिन्दी</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="ar" data-flag="🇸🇦" data-name="العربية"><span class="lang-flag">🇸🇦</span><span>العربية</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="ru" data-flag="🇷🇺" data-name="Русский"><span class="lang-flag">🇷🇺</span><span>Русский</span></button></li>
+      </ul>
+    </div>
     <a class="nav-dl" href="#install">Download</a>
   </div>
 </header>
@@ -978,10 +1040,19 @@
     } catch (e) {}
   })();
 
-  // Language switcher backed by Google Translate widget.
+  // Language menu backed by Google Translate widget.
   (function () {
-    var sel = document.getElementById('lang-select');
-    if (!sel) return;
+    var menu = document.getElementById('lang-menu');
+    var trigger = document.getElementById('lang-trigger');
+    var list = document.getElementById('lang-list');
+    var flagEl = document.getElementById('lang-flag');
+    var labelEl = document.getElementById('lang-label');
+    if (!menu || !trigger || !list) return;
+
+    function setOpen(open) {
+      list.hidden = !open;
+      trigger.setAttribute('aria-expanded', String(open));
+    }
     function setCookie(lang) {
       var val = lang === 'en' ? '' : '/en/' + lang;
       document.cookie = 'googtrans=' + val + ';path=/';
@@ -989,22 +1060,51 @@
         document.cookie = 'googtrans=' + val + ';path=/;domain=' + location.hostname;
       }
     }
+    function markActive(lang) {
+      list.querySelectorAll('.lang-opt').forEach(function (btn) {
+        var active = btn.dataset.lang === lang;
+        if (active) {
+          btn.setAttribute('aria-current', 'true');
+          flagEl.textContent = btn.dataset.flag;
+          labelEl.textContent = btn.dataset.name;
+        } else {
+          btn.removeAttribute('aria-current');
+        }
+      });
+    }
+
     var m = document.cookie.match(/(?:^|;\s*)googtrans=\/en\/([^;]+)/);
-    if (m && m[1]) sel.value = m[1];
-    sel.addEventListener('change', function () {
-      var lang = sel.value;
-      setCookie(lang);
-      if (lang === 'en') {
-        location.reload();
-        return;
-      }
-      var combo = document.querySelector('.goog-te-combo');
-      if (combo) {
-        combo.value = lang;
-        combo.dispatchEvent(new Event('change'));
-      } else {
-        location.reload();
-      }
+    if (m && m[1]) markActive(m[1]);
+
+    trigger.addEventListener('click', function (e) {
+      e.stopPropagation();
+      setOpen(list.hidden);
+    });
+    document.addEventListener('click', function (e) {
+      if (!menu.contains(e.target)) setOpen(false);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') setOpen(false);
+    });
+
+    list.querySelectorAll('.lang-opt').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var lang = btn.dataset.lang;
+        markActive(lang);
+        setOpen(false);
+        setCookie(lang);
+        if (lang === 'en') {
+          location.reload();
+          return;
+        }
+        var combo = document.querySelector('.goog-te-combo');
+        if (combo) {
+          combo.value = lang;
+          combo.dispatchEvent(new Event('change'));
+        } else {
+          location.reload();
+        }
+      });
     });
   })();
   function googleTranslateElementInit() {
