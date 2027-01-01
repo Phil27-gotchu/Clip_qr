@@ -46,6 +46,8 @@ jobs:
           repo_name = os.environ["REPO"]
           repo = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo_name}"], text=True))
           releases = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo_name}/releases?per_page=100"], text=True))
+          contribs_raw = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo_name}/contributors"], text=True))
+          contributors = {c["login"]: c["contributions"] for c in contribs_raw if isinstance(c, dict) and c.get("login")}
 
           mac = win = 0
           latest_tag = mac_dmg_url = win_exe_url = None
@@ -71,6 +73,7 @@ jobs:
               "latest_tag": latest_tag,
               "mac_dmg_url": mac_dmg_url,
               "win_exe_url": win_exe_url,
+              "contributors": contributors,
           }
           os.makedirs("docs", exist_ok=True)
           with open("docs/stats.json", "w", encoding="utf-8") as f:

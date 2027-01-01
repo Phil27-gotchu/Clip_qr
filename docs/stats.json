@@ -5,5 +5,11 @@
   "dl_win": 29,
   "latest_tag": "v1.2.2",
   "mac_dmg_url": "https://github.com/Phil27-gotchu/Clip_qr/releases/download/v1.2.2/ClipQR-1.2.2-arm64.dmg",
-  "win_exe_url": "https://github.com/Phil27-gotchu/Clip_qr/releases/download/v1.2.2/ClipQR-Setup-1.2.2-x64.exe"
+  "win_exe_url": "https://github.com/Phil27-gotchu/Clip_qr/releases/download/v1.2.2/ClipQR-Setup-1.2.2-x64.exe",
+  "contributors": {
+    "Phil27-gotchu": 76,
+    "meroCX": 12,
+    "Neeraj029": 7,
+    "atybdot": 3
+  }
 }
