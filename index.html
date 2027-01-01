@@ -15,7 +15,43 @@
       if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
     } catch (e) {}
   })();
+
+  // Language switcher backed by Google Translate widget.
+  (function () {
+    var sel = document.getElementById('lang-select');
+    if (!sel) return;
+    function setCookie(lang) {
+      var val = lang === 'en' ? '' : '/en/' + lang;
+      document.cookie = 'googtrans=' + val + ';path=/';
+      if (location.hostname) {
+        document.cookie = 'googtrans=' + val + ';path=/;domain=' + location.hostname;
+      }
+    }
+    var m = document.cookie.match(/(?:^|;\s*)googtrans=\/en\/([^;]+)/);
+    if (m && m[1]) sel.value = m[1];
+    sel.addEventListener('change', function () {
+      var lang = sel.value;
+      setCookie(lang);
+      if (lang === 'en') {
+        location.reload();
+        return;
+      }
+      var combo = document.querySelector('.goog-te-combo');
+      if (combo) {
+        combo.value = lang;
+        combo.dispatchEvent(new Event('change'));
+      } else {
+        location.reload();
+      }
+    });
+  })();
+  function googleTranslateElementInit() {
+    if (window.google && window.google.translate) {
+      new google.translate.TranslateElement({ pageLanguage: 'en', autoDisplay: false }, 'google_translate_element');
+    }
+  }
 </script>
+<script src="https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit" async></script>
 <meta property="og:type" content="website">
 <meta property="og:title" content="ClipQR – Copy it. Scan it.">
 <meta property="og:description" content="Clipboard, links, files and Wi-Fi to QR codes in one step. Free and open source for macOS, Windows and Linux.">
@@ -121,6 +157,14 @@
   .nav-sponsor .heart { color: #db2777; }
   .nav-dl { font-size: 13px; font-weight: 500; background: var(--accent); color: #fff; padding: 7px 15px; border-radius: 8px; }
   .nav-dl:hover { filter: brightness(1.08); }
+  .lang-select {
+    font: 500 12.5px var(--font); color: var(--ink); background: transparent;
+    border: .5px solid var(--line); border-radius: 8px; padding: 6px 10px;
+    cursor: pointer; max-width: 122px;
+  }
+  .lang-select:hover { background: var(--hover); border-color: var(--ink-3); }
+  body { top: 0 !important; }
+  .goog-te-banner-frame, .skiptranslate, #google_translate_element { display: none !important; }
   .theme-toggle {
     width: 34px; height: 34px; flex: none; border-radius: 999px; display: grid; place-items: center;
     border: .5px solid var(--line); background: transparent; color: var(--ink-2); cursor: pointer;
@@ -395,9 +439,24 @@
     <a class="nav-sponsor" href="https://github.com/sponsors/Phil27-gotchu" target="_blank" rel="noopener">
       <svg class="ic heart" aria-hidden="true"><use href="#i-heart"/></svg>Sponsor
     </a>
+    <select id="lang-select" class="lang-select notranslate" aria-label="Select language">
+      <option value="en">English</option>
+      <option value="es">Español</option>
+      <option value="fr">Français</option>
+      <option value="de">Deutsch</option>
+      <option value="pt">Português</option>
+      <option value="it">Italiano</option>
+      <option value="ja">日本語</option>
+      <option value="ko">한국어</option>
+      <option value="zh-CN">中文 (简体)</option>
+      <option value="hi">हिन्दी</option>
+      <option value="ar">العربية</option>
+      <option value="ru">Русский</option>
+    </select>
     <a class="nav-dl" href="#install">Download</a>
   </div>
 </header>
+<div id="google_translate_element" aria-hidden="true"></div>
 
 <main id="top">
   <div class="wrap hero">
@@ -684,26 +743,6 @@
           <p>The share stops with the panel, so the link stops working. Open ClipQR again and share the file to get a new one.</p>
         </details>
         <details>
-          <summary>Do I need to install an app on my phone?</summary>
-          <p>No. Point your built-in iOS or Android camera at the QR code to open links, download files, or join Wi-Fi.</p>
-        </details>
-        <details>
-          <summary>My phone can't open a local file link — what should I check?</summary>
-          <p>Make sure both devices are on the same Wi-Fi, allow incoming connections if macOS or Windows Firewall prompts, and check that a VPN or router guest/AP isolation isn't blocking local traffic. If they're on different networks, use Internet sharing.</p>
-        </details>
-        <details>
-          <summary>Why does Windows SmartScreen warn me?</summary>
-          <p>The Windows builds are currently unsigned. Click "More info" and then "Run anyway", or install via Scoop.</p>
-        </details>
-        <details>
-          <summary>Does ClipQR read my Wi-Fi password automatically?</summary>
-          <p>No. ClipQR only detects the network name (SSID) and security type—you type the password yourself. On macOS, you can optionally check "Remember password for this network".</p>
-        </details>
-        <details>
-          <summary>Can I share multiple files or a folder at once?</summary>
-          <p>ClipQR shares one regular file at a time (up to 200 MB locally, or up to 2 GB via internet upload). Zip a folder first if you need to send multiple files together.</p>
-        </details>
-        <details>
           <summary>Is it free?</summary>
           <p>Yes. ClipQR is free and open source under the GPL-3.0 license.</p>
         </details>
@@ -938,6 +977,42 @@
       writeCache(fresh);
     } catch (e) {}
   })();
+
+  // Language switcher backed by Google Translate widget.
+  (function () {
+    var sel = document.getElementById('lang-select');
+    if (!sel) return;
+    function setCookie(lang) {
+      var val = lang === 'en' ? '' : '/en/' + lang;
+      document.cookie = 'googtrans=' + val + ';path=/';
+      if (location.hostname) {
+        document.cookie = 'googtrans=' + val + ';path=/;domain=' + location.hostname;
+      }
+    }
+    var m = document.cookie.match(/(?:^|;\s*)googtrans=\/en\/([^;]+)/);
+    if (m && m[1]) sel.value = m[1];
+    sel.addEventListener('change', function () {
+      var lang = sel.value;
+      setCookie(lang);
+      if (lang === 'en') {
+        location.reload();
+        return;
+      }
+      var combo = document.querySelector('.goog-te-combo');
+      if (combo) {
+        combo.value = lang;
+        combo.dispatchEvent(new Event('change'));
+      } else {
+        location.reload();
+      }
+    });
+  })();
+  function googleTranslateElementInit() {
+    if (window.google && window.google.translate) {
+      new google.translate.TranslateElement({ pageLanguage: 'en', autoDisplay: false }, 'google_translate_element');
+    }
+  }
 </script>
+<script src="https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit" async></script>
 </body>
 </html>
