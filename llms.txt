@@ -1,0 +1,29 @@
+# ClipQR
+
+> Turn clipboard text, links, local files, or Wi-Fi credentials into a scannable QR code on macOS, Windows, and Linux. Free and open source (GPL-3.0).
+
+## Site Pages
+
+- [Home](https://phil27-gotchu.github.io/clip_qr/): Interactive preview, sharing comparison, downloads, live release stats, and FAQ.
+- [Contribute](https://phil27-gotchu.github.io/clip_qr/contribute.html): Development workflow, local build/test commands, and pull request guide.
+- [Contributors](https://phil27-gotchu.github.io/clip_qr/contributors.html): Project maintainer and code contributors.
+
+## Repository & Releases
+
+- [GitHub Repository](https://github.com/Phil27-gotchu/clip_qr)
+- [Latest Releases](https://github.com/Phil27-gotchu/clip_qr/releases/latest)
+- [Homebrew Cask Tap (macOS)](https://github.com/Phil27-gotchu/homebrew-clipqr)
+- [Scoop Bucket (Windows)](https://github.com/Phil27-gotchu/scoop-clipqr)
+
+## Install
+
+- **macOS (Apple silicon):** `brew install --cask Phil27-gotchu/clipqr/clipqr` (unsigned build; run `xattr -cr /Applications/ClipQR.app` or right-click → Open on first launch) or download `ClipQR-<version>-arm64.dmg`.
+- **Windows (10/11 x64):** `scoop bucket add clipqr https://github.com/Phil27-gotchu/scoop-clipqr; scoop install clipqr/clipqr` or download `ClipQR-Setup-<version>-x64.exe`.
+- **Linux (GNOME Shell 45–51):** `gnome-extensions install --force ./clipqr@phil27-gotchu.shell-extension.zip`
+- **Linux (Hyprland, Sway, KDE, X11 CLI):** `install -m 755 ./clipqr ~/.local/bin/clipqr` (requires Python 3 and `wl-clipboard` or `xclip`).
+
+## Key Behavior
+
+- **Local sharing:** Serves one regular file up to 200 MB over your LAN/Wi-Fi using a 128-bit random URL token; stops automatically when the panel closes.
+- **Internet sharing:** Uploads a chosen file up to 2 GB to a third-party host only after explicit confirmation.
+- **License:** GNU General Public License v3.0 (GPL-3.0).
