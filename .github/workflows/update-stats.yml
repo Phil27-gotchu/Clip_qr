@@ -1,6 +1,18 @@
-name: Update Website Stats
+name: Deploy Website & Update Stats
 
 on:
+  push:
+    branches: ["main"]
+    paths:
+      - "index.html"
+      - "contribute.html"
+      - "contributors.html"
+      - "docs/**"
+      - "robots.txt"
+      - "sitemap.xml"
+      - "llms.txt"
+      - "google94d51c2702f5b8ff.html"
+      - ".github/workflows/update-stats.yml"
   schedule:
     - cron: "0 */6 * * *"
   release:
@@ -10,14 +22,20 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
 
 jobs:
-  update-stats:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch GitHub repo and release stats
+      - name: Generate fresh docs/stats.json
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -59,14 +77,18 @@ jobs:
               json.dump(stats, f, indent=2)
               f.write("\n")
           PY
-      - name: Commit updated stats if changed
-        run: |
-          if git diff --quiet docs/stats.json; then
-            echo "Stats unchanged."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/stats.json
-          git commit -m "Update website release stats"
-          git push
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: "."
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
