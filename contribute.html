@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Contribute – ClipQR</title>
+<meta name="description" content="How to contribute to ClipQR across macOS (SwiftUI), Windows (Python/Tray), and Linux (GNOME Shell & CLI).">
+<meta name="theme-color" content="#f5f5f7">
+<script>
+  (function () {
+    try {
+      var saved = localStorage.getItem('clipqr-theme');
+      if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+    } catch (e) {}
+  })();
+</script>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230071e3'/><rect x='7' y='7' width='8' height='8' rx='2' fill='white'/><rect x='17' y='7' width='8' height='8' rx='2' fill='white'/><rect x='7' y='17' width='8' height='8' rx='2' fill='white'/></svg>">
+<style>
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --bg: #ffffff;
+    --bg-alt: #f5f5f7;
+    --ink: #1d1d1f;
+    --ink-2: #6e6e73;
+    --ink-3: #86868b;
+    --line: #d2d2d7;
+    --accent: #0066cc;
+    --ok: #1d7a3a;
+    --glass: rgba(255, 255, 255, .74);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #000000;
+      --bg-alt: #161617;
+      --ink: #f5f5f7;
+      --ink-2: #a1a1a6;
+      --ink-3: #7d7d82;
+      --line: #424245;
+      --accent: #2997ff;
+      --ok: #30d158;
+      --glass: rgba(0, 0, 0, .74);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #000000;
+    --bg-alt: #161617;
+    --ink: #f5f5f7;
+    --ink-2: #a1a1a6;
+    --ink-3: #7d7d82;
+    --line: #424245;
+    --accent: #2997ff;
+    --ok: #30d158;
+    --glass: rgba(0, 0, 0, .74);
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 16px;
+    -webkit-font-smoothing: antialiased; line-height: 1.5; letter-spacing: -.01em;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  .wrap { max-width: 1024px; margin: 0 auto; padding: 0 22px; }
+  h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -.035em; line-height: 1.08; }
+  :focus-visible { outline: 2.5px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+  [hidden] { display: none !important; }
+  .ic { width: 16px; height: 16px; flex: none; display: inline-block; vertical-align: -.15em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  .nav {
+    position: sticky; top: 0; z-index: 40; height: 48px;
+    background: var(--glass); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: .5px solid var(--line);
+  }
+  .nav .wrap { height: 100%; display: flex; align-items: center; gap: 22px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--ink); margin-right: auto; letter-spacing: -.01em; }
+  .brand-mark { width: 20px; height: 20px; border-radius: 5px; background: linear-gradient(160deg, #5eb0ff, #0a64e0); display: grid; place-items: center; }
+  .nav nav { display: flex; gap: 22px; }
+  .nav nav a { font-size: 13px; color: var(--ink-2); }
+  .nav nav a:hover, .nav nav a[aria-current="page"] { color: var(--ink); font-weight: 500; }
+  .theme-toggle {
+    display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+    border: .5px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink-2); cursor: pointer;
+  }
+  .theme-toggle:hover { color: var(--ink); background: var(--bg-alt); }
+  .nav-dl { font-size: 12.5px; font-weight: 500; background: var(--accent); color: #fff; padding: 5px 13px; border-radius: 999px; }
+
+  .page-hero { padding: 56px 0 36px; border-bottom: .5px solid var(--line); }
+  .kicker { display: inline-block; font-size: 12px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 10px; }
+  .page-hero h1 { font-size: clamp(36px, 5vw, 52px); letter-spacing: -.04em; }
+  .page-hero .sub { margin: 12px 0 0; font-size: 17px; color: var(--ink-2); max-width: 660px; }
+
+  section.wrap { padding-top: 56px; }
+  h2 { font-size: clamp(24px, 3vw, 32px); letter-spacing: -.03em; }
+  .sub { color: var(--ink-2); margin: 8px 0 0; font-size: 15.5px; max-width: 620px; }
+
+  .contrib-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 24px; }
+  .cstep { background: var(--bg-alt); border-radius: 16px; padding: 20px 22px; }
+  .cstep .num { display: inline-block; font-size: 11.5px; font-weight: 600; color: var(--accent); margin-bottom: 5px; }
+  .cstep h3 { font-size: 16px; letter-spacing: -.015em; }
+  .cstep p { margin: 6px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
+  .cstep code { font: 12px var(--mono); background: var(--bg); padding: 1px 5px; border-radius: 5px; }
+
+  .dev-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 24px; }
+  .dev-card { border: .5px solid var(--line); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .dev-card h3 { font-size: 16px; }
+  .dev-card p { margin: 0; font-size: 13px; color: var(--ink-2); }
+  .cmd { display: flex; align-items: center; gap: 8px; background: var(--bg-alt); border-radius: 9px; padding: 8px 9px 8px 11px; margin-top: auto; }
+  .cmd code { flex: 1; min-width: 0; font: 11.5px/1.45 var(--mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .cmd button { flex: none; border: 0; background: var(--bg); color: var(--ink-2); font: 500 11.5px var(--font); padding: 4px 10px; border-radius: 999px; cursor: pointer; }
+  .cmd button:hover { color: var(--ink); }
+  .cmd button[data-copied="true"] { color: var(--ok); }
+
+  .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; padding-bottom: 72px; }
+  .mini {
+    display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px; border-radius: 9px;
+    font-size: 14px; font-weight: 500; background: var(--accent); color: #fff;
+  }
+  .mini:hover { filter: brightness(1.08); }
+  .mini.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 .5px var(--line); }
+  .mini.ghost:hover { background: var(--bg-alt); }
+
+  footer { background: var(--bg-alt); padding: 22px 0 28px; font-size: 12px; color: var(--ink-3); }
+  footer .cols { display: flex; gap: 22px; flex-wrap: wrap; margin-bottom: 11px; }
+  footer .cols a { color: var(--ink-2); }
+  footer .cols a:hover { text-decoration: underline; }
+
+  @media (max-width: 900px) {
+    .contrib-steps, .dev-grid { grid-template-columns: 1fr; }
+    .nav nav { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<svg style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false"><symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></symbol><symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></symbol></svg>
+
+<header class="nav" aria-label="Global">
+  <div class="wrap">
+    <a class="brand" href="index.html">
+      <span class="brand-mark" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1.2" fill="#fff"/><rect x="9" y="2" width="5" height="5" rx="1.2" fill="#fff"/><rect x="2" y="9" width="5" height="5" rx="1.2" fill="#fff"/><rect x="9" y="9" width="5" height="5" rx="1.2" fill="#fff"/></svg></span>
+      ClipQR
+    </a>
+    <nav>
+      <a href="index.html#why">Why ClipQR</a>
+      <a href="index.html#sharing">Sharing</a>
+      <a href="index.html#install">Install</a>
+      <a href="contribute.html" aria-current="page">Contribute</a>
+      <a href="contributors.html">Contributors</a>
+      <a href="index.html#faq">FAQ</a>
+    </nav>
+    <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false">
+      <svg class="ic" id="icon-moon" aria-hidden="true"><use href="#i-moon"/></svg>
+      <svg class="ic" id="icon-sun" aria-hidden="true" hidden><use href="#i-sun"/></svg>
+    </button>
+    <a class="nav-dl" href="index.html#install">Download</a>
+  </div>
+</header>
+
+<main>
+  <header class="page-hero">
+    <div class="wrap">
+      <span class="kicker">Open Source · GPL-3.0</span>
+      <h1>Contribute to ClipQR</h1>
+      <p class="sub">Small, readable codebases across Python, SwiftUI, GNOME JavaScript, and shell packaging. Pick an issue, test on your hardware, or open a pull request.</p>
+    </div>
+  </header>
+
+  <section class="wrap">
+    <h2>Getting started</h2>
+    <p class="sub">From cloning the repo to running CI checks locally.</p>
+    <div class="contrib-steps">
+      <div class="cstep">
+        <span class="num">01</span>
+        <h3>Fork &amp; clone</h3>
+        <p>Fork <code>Phil27-gotchu/clip_qr</code> and create a feature branch from <code>main</code>.</p>
+      </div>
+      <div class="cstep">
+        <span class="num">02</span>
+        <h3>Run the test suite</h3>
+        <p>Run <code>python3 -m unittest discover -s tests</code> and <code>node --experimental-vm-modules --test tests/test_gnome_online.mjs</code>.</p>
+      </div>
+      <div class="cstep">
+        <span class="num">03</span>
+        <h3>Test on your desktop</h3>
+        <p>Verify on macOS (SwiftUI menu bar), Windows 10/11 (tray flyout), or Linux (GNOME Shell 45–51 / Wayland / X11).</p>
+      </div>
+      <div class="cstep">
+        <span class="num">04</span>
+        <h3>Open a pull request</h3>
+        <p>Keep PRs focused and include screenshots or test output for UI changes. Windows &amp; macOS CI runs automatically.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap">
+    <h2>Local development</h2>
+    <p class="sub">Run from source on your platform without waiting for CI.</p>
+    <div class="dev-grid">
+      <div class="dev-card">
+        <h3>macOS (SwiftUI)</h3>
+        <p>Requires Python 3, Xcode Command Line Tools (<code>swiftc</code>), and <code>requirements-macos.txt</code>.</p>
+        <div class="cmd">
+          <code>python3 -m pip install -r requirements-macos.txt &amp;&amp; python3 ./clipqr_tray.py</code>
+          <button type="button" data-copy="python3 -m pip install -r requirements-macos.txt &amp;&amp; python3 ./clipqr_tray.py">Copy</button>
+        </div>
+      </div>
+      <div class="dev-card">
+        <h3>Windows</h3>
+        <p>Install dependencies and launch the tray app or standalone GUI.</p>
+        <div class="cmd">
+          <code>python -m pip install -r requirements-windows.txt &amp;&amp; python .\clipqr_tray.py</code>
+          <button type="button" data-copy="python -m pip install -r requirements-windows.txt &amp;&amp; python .\clipqr_tray.py">Copy</button>
+        </div>
+      </div>
+      <div class="dev-card">
+        <h3>Linux &amp; Tests</h3>
+        <p>Run Python unit tests and GNOME Shell online-upload tests.</p>
+        <div class="cmd">
+          <code>python3 -m unittest discover -s tests</code>
+          <button type="button" data-copy="python3 -m unittest discover -s tests">Copy</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="acts">
+      <a class="mini" href="https://github.com/Phil27-gotchu/clip_qr/issues">Browse open issues</a>
+      <a class="mini ghost" href="https://github.com/Phil27-gotchu/clip_qr/pulls">View pull requests</a>
+      <a class="mini ghost" href="contributors.html">Meet the contributors</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <a href="index.html">Home</a>
+      <a href="contribute.html">Contribute</a>
+      <a href="contributors.html">Contributors</a>
+      <a href="https://github.com/Phil27-gotchu/clip_qr">GitHub</a>
+      <a href="https://github.com/Phil27-gotchu/clip_qr/blob/main/LICENSE">License (GPL-3.0)</a>
+    </div>
+    <p style="margin:0">Copyright © 2026 ClipQR contributors.</p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var toggle = document.getElementById('theme-toggle');
+    var moon = document.getElementById('icon-moon');
+    var sun = document.getElementById('icon-sun');
+    var meta = document.querySelector('meta[name="theme-color"]');
+    var query = window.matchMedia('(prefers-color-scheme: dark)');
+    function saved() { var v = root.getAttribute('data-theme'); return v === 'light' || v === 'dark' ? v : null; }
+    function current() { return saved() || (query.matches ? 'dark' : 'light'); }
+    function paint() {
+      var dark = current() === 'dark';
+      moon.hidden = dark; sun.hidden = !dark;
+      toggle.setAttribute('aria-pressed', String(dark));
+      toggle.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
+      if (meta) meta.setAttribute('content', dark ? '#000000' : '#f5f5f7');
+    }
+    toggle.addEventListener('click', function () {
+      var next = current() === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem('clipqr-theme', next); } catch (e) {}
+      paint();
+    });
+    query.addEventListener('change', function () { if (!saved()) paint(); });
+    paint();
+  })();
+
+  document.querySelectorAll('.cmd button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var text = btn.dataset.copy || '';
+      if (!text || !navigator.clipboard) return;
+      navigator.clipboard.writeText(text).then(function () {
+        btn.textContent = 'Copied';
+        btn.dataset.copied = 'true';
+        setTimeout(function () { btn.textContent = 'Copy'; delete btn.dataset.copied; }, 1500);
+      }).catch(function () {});
+    });
+  });
+</script>
+</body>
+</html>

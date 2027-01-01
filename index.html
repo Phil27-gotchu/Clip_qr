@@ -378,8 +378,8 @@
       <a href="#why">Why ClipQR</a>
       <a href="#sharing">Sharing</a>
       <a href="#install">Install</a>
-      <a href="#contribute">Contribute</a>
-      <a href="#contributors">Contributors</a>
+      <a href="contribute.html">Contribute</a>
+      <a href="contributors.html">Contributors</a>
       <a href="#faq">FAQ</a>
     </nav>
     <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false">
@@ -654,132 +654,6 @@
     <p class="note">Linux downloads are not counted yet. A dash means the API did not answer.</p>
   </section>
 
-  <section class="wrap" id="contribute">
-    <h2>Contribute</h2>
-    <p class="sub">ClipQR is GPL-3.0 open source across Python, SwiftUI, GNOME JavaScript, and shell packaging. Pick an issue, test on your hardware, or open a PR.</p>
-    <div class="contrib-steps">
-      <div class="cstep">
-        <span class="num">01</span>
-        <h3>Fork &amp; clone</h3>
-        <p>Fork <code>Phil27-gotchu/clip_qr</code> and create a feature branch from <code>main</code>.</p>
-      </div>
-      <div class="cstep">
-        <span class="num">02</span>
-        <h3>Run the test suite</h3>
-        <p>Run <code>python3 -m unittest discover -s tests</code> and <code>node --experimental-vm-modules --test tests/test_gnome_online.mjs</code>.</p>
-      </div>
-      <div class="cstep">
-        <span class="num">03</span>
-        <h3>Test on your desktop</h3>
-        <p>Verify on macOS (SwiftUI menu bar), Windows 10/11 (tray flyout), or Linux (GNOME Shell 45–51 / Wayland / X11).</p>
-      </div>
-      <div class="cstep">
-        <span class="num">04</span>
-        <h3>Open a pull request</h3>
-        <p>Keep PRs focused and include screenshots or test output for UI changes. Windows &amp; macOS CI runs automatically.</p>
-      </div>
-    </div>
-    <div class="cmd" style="margin-top:16px">
-      <code>git clone https://github.com/Phil27-gotchu/clip_qr.git &amp;&amp; cd clip_qr &amp;&amp; python3 -m unittest discover -s tests</code>
-      <button type="button" data-copy="git clone https://github.com/Phil27-gotchu/clip_qr.git &amp;&amp; cd clip_qr &amp;&amp; python3 -m unittest discover -s tests">Copy</button>
-    </div>
-    <div class="contrib-bar">
-      <a class="mini" href="https://github.com/Phil27-gotchu/clip_qr/issues">Browse open issues</a>
-      <a class="mini ghost" href="https://github.com/Phil27-gotchu/clip_qr/pulls">View pull requests</a>
-    </div>
-  </section>
-
-  <section class="wrap" id="contributors">
-    <h2>Contributors</h2>
-    <p class="sub">The people building ClipQR across macOS, Windows, and Linux.</p>
-
-    <article class="spotlight">
-      <img src="https://avatars.githubusercontent.com/u/250325602?v=4" alt="Phil27-gotchu" width="64" height="64" loading="lazy" decoding="async">
-      <div>
-        <h3>Philip (@Phil27-gotchu)</h3>
-        <span class="role">Creator &amp; Lead Maintainer · 68 commits</span>
-        <p>Created ClipQR's GNOME Shell extension, standalone CLI, cross-platform desktop packaging, and the Homebrew &amp; Scoop distribution taps.</p>
-        <div class="spotlight-links">
-          <a class="c-pill" href="https://github.com/Phil27-gotchu">GitHub</a>
-          <a class="c-pill" href="https://github.com/Phil27-gotchu/clip_qr">clip_qr</a>
-          <a class="c-pill" href="https://github.com/Phil27-gotchu/homebrew-clipqr">homebrew-clipqr</a>
-          <a class="c-pill" href="https://github.com/Phil27-gotchu/scoop-clipqr">scoop-clipqr</a>
-        </div>
-      </div>
-    </article>
-
-    <div class="contrib-grid">
-      <article class="ccard">
-        <div class="ccard-top">
-          <div class="ccard-av">
-            <img src="https://avatars.githubusercontent.com/u/173230065?v=4" alt="meroCX" width="46" height="46" loading="lazy" decoding="async">
-            <span class="ccard-badge">12</span>
-          </div>
-          <div>
-            <h3>Meherwan Parate</h3>
-            <span class="handle">@meroCX · macOS SwiftUI</span>
-          </div>
-        </div>
-        <div class="pr-list">
-          <a class="pr-item" href="https://github.com/Phil27-gotchu/clip_qr/pull/11">
-            <span>PR #11: Native macOS SwiftUI &amp; Liquid Glass UI</span>
-            <span class="pr-tag">Merged</span>
-          </a>
-          <a class="pr-item" href="https://github.com/Phil27-gotchu/clip_qr/pull/12">
-            <span>PR #12: Drag-and-drop .dmg &amp; auto-eject</span>
-            <span class="pr-tag">Merged</span>
-          </a>
-          <a class="pr-item" href="https://github.com/Phil27-gotchu/clip_qr/pull/13">
-            <span>PR #13: Wi-Fi auto-detect &amp; Web link paste</span>
-            <span class="pr-tag">Merged</span>
-          </a>
-        </div>
-      </article>
-
-      <article class="ccard">
-        <div class="ccard-top">
-          <div class="ccard-av">
-            <img src="https://avatars.githubusercontent.com/u/66945520?v=4" alt="Neeraj029" width="46" height="46" loading="lazy" decoding="async">
-            <span class="ccard-badge">7</span>
-          </div>
-          <div>
-            <h3>Neeraj S</h3>
-            <span class="handle">@Neeraj029 · Internet &amp; Receive</span>
-          </div>
-        </div>
-        <div class="pr-list">
-          <a class="pr-item" href="https://github.com/Phil27-gotchu/clip_qr/pull/1">
-            <span>PR #1: Internet file sharing with provider failover</span>
-            <span class="pr-tag">Merged</span>
-          </a>
-          <a class="pr-item" href="https://github.com/Phil27-gotchu/clip_qr/pull/8">
-            <span>PR #8: Mobile-to-PC Receive &amp; security audit</span>
-            <span class="pr-tag open">Open</span>
-          </a>
-        </div>
-      </article>
-
-      <article class="ccard">
-        <div class="ccard-top">
-          <div class="ccard-av">
-            <img src="https://avatars.githubusercontent.com/u/180611249?v=4" alt="atybdot" width="46" height="46" loading="lazy" decoding="async">
-            <span class="ccard-badge">3</span>
-          </div>
-          <div>
-            <h3>ateeb a.</h3>
-            <span class="handle">@atybdot · GNOME Extension</span>
-          </div>
-        </div>
-        <div class="pr-list">
-          <a class="pr-item" href="https://github.com/Phil27-gotchu/clip_qr/pull/9">
-            <span>PR #9: GNOME clipboard file sharing &amp; QR edge-case fixes</span>
-            <span class="pr-tag">Merged</span>
-          </a>
-        </div>
-      </article>
-    </div>
-  </section>
-
   <section class="wrap" id="faq">
     <div class="dark">
       <h2>Questions</h2>
@@ -818,6 +692,8 @@
 <footer>
   <div class="wrap">
     <div class="cols">
+      <a href="contribute.html">Contribute</a>
+      <a href="contributors.html">Contributors</a>
       <a href="https://github.com/Phil27-gotchu/clip_qr">GitHub</a>
       <a href="https://github.com/Phil27-gotchu/clip_qr/issues">Report an issue</a>
       <a href="https://github.com/Phil27-gotchu/clip_qr/blob/main/LICENSE">License (GPL-3.0)</a>
