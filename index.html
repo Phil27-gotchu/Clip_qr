@@ -25,6 +25,26 @@
     var labelEl = document.getElementById('lang-label');
     if (!menu || !trigger || !list) return;
 
+    var FLAGS = {
+      en: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="12" fill="#b22234"/><path d="M0 1.8h18M0 4.2h18M0 6.6h18M0 9h18M0 11.4h18" stroke="#fff" stroke-width="1"/><rect width="8" height="6.5" fill="#3c3b6e"/></svg>',
+      es: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="12" fill="#aa151b"/><rect y="3" width="18" height="6" fill="#f1bf00"/></svg>',
+      fr: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="6" height="12" fill="#0055a4"/><rect x="6" width="6" height="12" fill="#fff"/><rect x="12" width="6" height="12" fill="#ef4135"/></svg>',
+      de: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="4" fill="#000"/><rect y="4" width="18" height="4" fill="#dd0000"/><rect y="8" width="18" height="4" fill="#ffce00"/></svg>',
+      pt: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="7" height="12" fill="#006600"/><rect x="7" width="11" height="12" fill="#ff0000"/><circle cx="7" cy="6" r="2.2" fill="#ff0"/></svg>',
+      it: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="6" height="12" fill="#009246"/><rect x="6" width="6" height="12" fill="#fff"/><rect x="12" width="6" height="12" fill="#ce2b37"/></svg>',
+      ja: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="12" fill="#fff"/><circle cx="9" cy="6" r="3.4" fill="#bc002d"/></svg>',
+      ko: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="12" fill="#fff"/><circle cx="9" cy="6" r="3" fill="#cd2e3a"/><path d="M9 6a1.5 1.5 0 0 1 0 3 3 3 0 0 1-3-3z" fill="#0047a0"/></svg>',
+      'zh-CN': '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="12" fill="#de2910"/><polygon points="3.5,1.5 4,3 5.5,3 4.3,3.9 4.7,5.4 3.5,4.5 2.3,5.4 2.7,3.9 1.5,3 3,3" fill="#ffde00"/></svg>',
+      hi: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="4" fill="#ff9933"/><rect y="4" width="18" height="4" fill="#fff"/><rect y="8" width="18" height="4" fill="#138808"/><circle cx="9" cy="6" r="1.4" fill="none" stroke="#000080" stroke-width=".7"/></svg>',
+      ar: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="12" fill="#006c35"/><rect x="4" y="5" width="10" height="1.5" rx=".7" fill="#fff"/></svg>',
+      ru: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="4" fill="#fff"/><rect y="4" width="18" height="4" fill="#0039a6"/><rect y="8" width="18" height="4" fill="#d52b1e"/></svg>'
+    };
+    list.querySelectorAll('.lang-opt').forEach(function (btn) {
+      var slot = btn.querySelector('.lang-flag-slot');
+      if (slot && FLAGS[btn.dataset.lang]) slot.innerHTML = FLAGS[btn.dataset.lang];
+    });
+    flagEl.innerHTML = FLAGS.en;
+
     function setOpen(open) {
       list.hidden = !open;
       trigger.setAttribute('aria-expanded', String(open));
@@ -41,7 +61,7 @@
         var active = btn.dataset.lang === lang;
         if (active) {
           btn.setAttribute('aria-current', 'true');
-          flagEl.textContent = btn.dataset.flag;
+          flagEl.innerHTML = FLAGS[lang] || FLAGS.en;
           labelEl.textContent = btn.dataset.name;
         } else {
           btn.removeAttribute('aria-current');
@@ -214,9 +234,13 @@
   }
   .lang-opt:hover { background: var(--hover); color: var(--ink); }
   .lang-opt[aria-current="true"] { background: var(--bg-alt); color: var(--accent); font-weight: 600; }
-  .lang-flag { font-size: 14px; line-height: 1; }
+  .lang-flag { width: 18px; height: 12px; border-radius: 2px; display: block; flex: none; object-fit: cover; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .18); }
   body { top: 0 !important; }
-  .goog-te-banner-frame, .skiptranslate, #google_translate_element { display: none !important; }
+  .goog-te-banner-frame, iframe.skiptranslate { display: none !important; }
+  #google_translate_element {
+    position: fixed; left: -9999px; top: 0; width: 1px; height: 1px;
+    overflow: hidden; opacity: 0; pointer-events: none;
+  }
   .theme-toggle {
     width: 34px; height: 34px; flex: none; border-radius: 999px; display: grid; place-items: center;
     border: .5px solid var(--line); background: transparent; color: var(--ink-2); cursor: pointer;
@@ -493,23 +517,23 @@
     </a>
     <div class="lang-menu notranslate" id="lang-menu">
       <button type="button" class="lang-trigger" id="lang-trigger" aria-expanded="false" aria-haspopup="true" aria-label="Language">
-        <span class="lang-flag" id="lang-flag">🇺🇸</span>
+        <span id="lang-flag"></span>
         <span id="lang-label">English</span>
         <svg class="lang-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
       <ul class="lang-list" id="lang-list" hidden>
-        <li><button type="button" class="lang-opt" data-lang="en" data-flag="🇺🇸" data-name="English" aria-current="true"><span class="lang-flag">🇺🇸</span><span>English</span></button></li>
-        <li><button type="button" class="lang-opt" data-lang="es" data-flag="🇪🇸" data-name="Español"><span class="lang-flag">🇪🇸</span><span>Español</span></button></li>
-        <li><button type="button" class="lang-opt" data-lang="fr" data-flag="🇫🇷" data-name="Français"><span class="lang-flag">🇫🇷</span><span>Français</span></button></li>
-        <li><button type="button" class="lang-opt" data-lang="de" data-flag="🇩🇪" data-name="Deutsch"><span class="lang-flag">🇩🇪</span><span>Deutsch</span></button></li>
-        <li><button type="button" class="lang-opt" data-lang="pt" data-flag="🇵🇹" data-name="Português"><span class="lang-flag">🇵🇹</span><span>Português</span></button></li>
-        <li><button type="button" class="lang-opt" data-lang="it" data-flag="🇮🇹" data-name="Italiano"><span class="lang-flag">🇮🇹</span><span>Italiano</span></button></li>
-        <li><button type="button" class="lang-opt" data-lang="ja" data-flag="🇯🇵" data-name="日本語"><span class="lang-flag">🇯🇵</span><span>日本語</span></button></li>
-        <li><button type="button" class="lang-opt" data-lang="ko" data-flag="🇰🇷" data-name="한국어"><span class="lang-flag">🇰🇷</span><span>한국어</span></button></li>
-        <li><button type="button" class="lang-opt" data-lang="zh-CN" data-flag="🇨🇳" data-name="中文 (简体)"><span class="lang-flag">🇨🇳</span><span>中文 (简体)</span></button></li>
-        <li><button type="button" class="lang-opt" data-lang="hi" data-flag="🇮🇳" data-name="हिन्दी"><span class="lang-flag">🇮🇳</span><span>हिन्दी</span></button></li>
-        <li><button type="button" class="lang-opt" data-lang="ar" data-flag="🇸🇦" data-name="العربية"><span class="lang-flag">🇸🇦</span><span>العربية</span></button></li>
-        <li><button type="button" class="lang-opt" data-lang="ru" data-flag="🇷🇺" data-name="Русский"><span class="lang-flag">🇷🇺</span><span>Русский</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="en" data-name="English" aria-current="true"><span class="lang-flag-slot"></span><span>English</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="es" data-name="Español"><span class="lang-flag-slot"></span><span>Español</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="fr" data-name="Français"><span class="lang-flag-slot"></span><span>Français</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="de" data-name="Deutsch"><span class="lang-flag-slot"></span><span>Deutsch</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="pt" data-name="Português"><span class="lang-flag-slot"></span><span>Português</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="it" data-name="Italiano"><span class="lang-flag-slot"></span><span>Italiano</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="ja" data-name="日本語"><span class="lang-flag-slot"></span><span>日本語</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="ko" data-name="한국어"><span class="lang-flag-slot"></span><span>한국어</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="zh-CN" data-name="中文 (简体)"><span class="lang-flag-slot"></span><span>中文 (简体)</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="hi" data-name="हिन्दी"><span class="lang-flag-slot"></span><span>हिन्दी</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="ar" data-name="العربية"><span class="lang-flag-slot"></span><span>العربية</span></button></li>
+        <li><button type="button" class="lang-opt" data-lang="ru" data-name="Русский"><span class="lang-flag-slot"></span><span>Русский</span></button></li>
       </ul>
     </div>
     <a class="nav-dl" href="#install">Download</a>
@@ -1046,6 +1070,26 @@
     var labelEl = document.getElementById('lang-label');
     if (!menu || !trigger || !list) return;
 
+    var FLAGS = {
+      en: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="12" fill="#b22234"/><path d="M0 1.8h18M0 4.2h18M0 6.6h18M0 9h18M0 11.4h18" stroke="#fff" stroke-width="1"/><rect width="8" height="6.5" fill="#3c3b6e"/></svg>',
+      es: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="12" fill="#aa151b"/><rect y="3" width="18" height="6" fill="#f1bf00"/></svg>',
+      fr: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="6" height="12" fill="#0055a4"/><rect x="6" width="6" height="12" fill="#fff"/><rect x="12" width="6" height="12" fill="#ef4135"/></svg>',
+      de: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="4" fill="#000"/><rect y="4" width="18" height="4" fill="#dd0000"/><rect y="8" width="18" height="4" fill="#ffce00"/></svg>',
+      pt: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="7" height="12" fill="#006600"/><rect x="7" width="11" height="12" fill="#ff0000"/><circle cx="7" cy="6" r="2.2" fill="#ff0"/></svg>',
+      it: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="6" height="12" fill="#009246"/><rect x="6" width="6" height="12" fill="#fff"/><rect x="12" width="6" height="12" fill="#ce2b37"/></svg>',
+      ja: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="12" fill="#fff"/><circle cx="9" cy="6" r="3.4" fill="#bc002d"/></svg>',
+      ko: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="12" fill="#fff"/><circle cx="9" cy="6" r="3" fill="#cd2e3a"/><path d="M9 6a1.5 1.5 0 0 1 0 3 3 3 0 0 1-3-3z" fill="#0047a0"/></svg>',
+      'zh-CN': '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="12" fill="#de2910"/><polygon points="3.5,1.5 4,3 5.5,3 4.3,3.9 4.7,5.4 3.5,4.5 2.3,5.4 2.7,3.9 1.5,3 3,3" fill="#ffde00"/></svg>',
+      hi: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="4" fill="#ff9933"/><rect y="4" width="18" height="4" fill="#fff"/><rect y="8" width="18" height="4" fill="#138808"/><circle cx="9" cy="6" r="1.4" fill="none" stroke="#000080" stroke-width=".7"/></svg>',
+      ar: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="12" fill="#006c35"/><rect x="4" y="5" width="10" height="1.5" rx=".7" fill="#fff"/></svg>',
+      ru: '<svg class="lang-flag" viewBox="0 0 18 12" aria-hidden="true"><rect width="18" height="4" fill="#fff"/><rect y="4" width="18" height="4" fill="#0039a6"/><rect y="8" width="18" height="4" fill="#d52b1e"/></svg>'
+    };
+    list.querySelectorAll('.lang-opt').forEach(function (btn) {
+      var slot = btn.querySelector('.lang-flag-slot');
+      if (slot && FLAGS[btn.dataset.lang]) slot.innerHTML = FLAGS[btn.dataset.lang];
+    });
+    flagEl.innerHTML = FLAGS.en;
+
     function setOpen(open) {
       list.hidden = !open;
       trigger.setAttribute('aria-expanded', String(open));
@@ -1062,7 +1106,7 @@
         var active = btn.dataset.lang === lang;
         if (active) {
           btn.setAttribute('aria-current', 'true');
-          flagEl.textContent = btn.dataset.flag;
+          flagEl.innerHTML = FLAGS[lang] || FLAGS.en;
           labelEl.textContent = btn.dataset.name;
         } else {
           btn.removeAttribute('aria-current');
