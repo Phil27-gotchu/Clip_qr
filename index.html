@@ -45,6 +45,61 @@
     });
     flagEl.innerHTML = FLAGS.en;
 
+    var I18N = {
+      es: { hero: 'Convierte algo de este equipo en un código QR para tu teléfono.', dl: 'Descargar ClipQR', navDl: 'Descargar', sponsor: 'Patrocinar', why: 'Por qué ClipQR', sharing: 'Compartir', install: 'Instalar', contrib: 'Contribuir', contribs: 'Colaboradores', faq: 'FAQ', choose: 'Elige qué compartir', hWhy: 'Diseñado para evitar fricciones', hShare: 'Red local o internet', hInst: 'Instalar', hAct: 'Actividad de lanzamientos', hFaq: 'Preguntas' },
+      fr: { hero: 'Transformez un élément de cet ordinateur en code QR pour votre téléphone.', dl: 'Télécharger ClipQR', navDl: 'Télécharger', sponsor: 'Soutenir', why: 'Pourquoi ClipQR', sharing: 'Partage', install: 'Installer', contrib: 'Contribuer', contribs: 'Contributeurs', faq: 'FAQ', choose: 'Choisissez quoi partager', hWhy: 'Conçu sans friction', hShare: 'Réseau local ou internet', hInst: 'Installer', hAct: 'Activité des versions', hFaq: 'Questions' },
+      de: { hero: 'Verwandle Inhalte auf diesem Computer in einen QR-Code für dein Smartphone.', dl: 'ClipQR herunterladen', navDl: 'Download', sponsor: 'Sponsern', why: 'Warum ClipQR', sharing: 'Teilen', install: 'Installieren', contrib: 'Mitwirken', contribs: 'Mitwirkende', faq: 'FAQ', choose: 'Auswählen zum Teilen', hWhy: 'Ohne Reibung gebaut', hShare: 'Lokales Netzwerk oder Internet', hInst: 'Installieren', hAct: 'Release-Aktivität', hFaq: 'Fragen' },
+      pt: { hero: 'Transforme algo neste computador em um código QR para o seu celular.', dl: 'Baixar ClipQR', navDl: 'Baixar', sponsor: 'Patrocinar', why: 'Por que ClipQR', sharing: 'Compartilhar', install: 'Instalar', contrib: 'Contribuir', contribs: 'Colaboradores', faq: 'FAQ', choose: 'Escolha o que compartilhar', hWhy: 'Feito para evitar atritos', hShare: 'Rede local ou internet', hInst: 'Instalar', hAct: 'Atividade de lançamentos', hFaq: 'Perguntas' },
+      it: { hero: 'Trasforma qualcosa su questo computer in un codice QR per il tuo telefono.', dl: 'Scarica ClipQR', navDl: 'Scarica', sponsor: 'Sponsorizza', why: 'Perché ClipQR', sharing: 'Condivisione', install: 'Installa', contrib: 'Contribuisci', contribs: 'Contributori', faq: 'FAQ', choose: 'Scegli cosa condividere', hWhy: 'Progettato senza attriti', hShare: 'Rete locale o internet', hInst: 'Installa', hAct: 'Attività delle release', hFaq: 'Domande' },
+      ja: { hero: 'このパソコンの内容をスマホ用のQRコードに変換します。', dl: 'ClipQRをダウンロード', navDl: 'ダウンロード', sponsor: 'スポンサー', why: 'ClipQRの特長', sharing: '共有方法', install: 'インストール', contrib: '貢献する', contribs: '貢献者', faq: 'FAQ', choose: '共有する内容を選択', hWhy: '手間をなくす設計', hShare: 'ローカルまたはインターネット', hInst: 'インストール', hAct: 'リリース状況', hFaq: 'よくある質問' },
+      ko: { hero: '이 컴퓨터의 내용을 휴대폰용 QR 코드로 빠르게 변환하세요.', dl: 'ClipQR 다운로드', navDl: '다운로드', sponsor: '후원', why: 'ClipQR 소개', sharing: '공유 방식', install: '설치', contrib: '기여하기', contribs: '기여자', faq: 'FAQ', choose: '공유할 항목 선택', hWhy: '불편함 없이 간편하게', hShare: '로컬 네트워크 또는 인터넷', hInst: '설치', hAct: '릴리스 활동', hFaq: '자주 묻는 질문' },
+      'zh-CN': { hero: '将电脑上的内容瞬间生成手机可扫描的二维码。', dl: '下载 ClipQR', navDl: '下载', sponsor: '赞助', why: '为什么选 ClipQR', sharing: '分享方式', install: '安装', contrib: '参与贡献', contribs: '贡献者', faq: '常见问题', choose: '选择要分享的内容', hWhy: '告别繁琐步骤', hShare: '局域网或互联网', hInst: '安装', hAct: '发布动态', hFaq: '常见问题' },
+      hi: { hero: 'इस कंप्यूटर की किसी भी चीज़ को अपने फ़ोन के लिए QR कोड में बदलें।', dl: 'ClipQR डाउनलोड करें', navDl: 'डाउनलोड', sponsor: 'स्पॉन्सर', why: 'ClipQR क्यों', sharing: 'शेयरिंग', install: 'इंस्टॉल', contrib: 'योगदान', contribs: 'योगदानकर्ता', faq: 'सवाल-जवाब', choose: 'शेयर करने के लिए चुनें', hWhy: 'बिना किसी झंझट के', hShare: 'लोकल नेटवर्क या इंटरनेट', hInst: 'इंस्टॉल करें', hAct: 'रिलीज़ गतिविधि', hFaq: 'सामान्य प्रश्न' },
+      ar: { hero: 'حوّل أي شيء على هذا الكمبيوتر إلى رمز QR لهاتفك فوراً.', dl: 'تنزيل ClipQR', navDl: 'تنزيل', sponsor: 'رعاية', why: 'لماذا ClipQR', sharing: 'المشاركة', install: 'التثبيت', contrib: 'المساهمة', contribs: 'المساهمون', faq: 'الأسئلة', choose: 'اختر ما تريد مشاركته', hWhy: 'مصمم لتخطي التعقيد', hShare: 'الشبكة المحلية أو الإنترنت', hInst: 'التثبيت', hAct: 'نشاط الإصدارات', hFaq: 'الأسئلة الشائعة' },
+      ru: { hero: 'Превратите любой текст, файл или ссылку с компьютера в QR-код для телефона.', dl: 'Скачать ClipQR', navDl: 'Скачать', sponsor: 'Поддержать', why: 'Почему ClipQR', sharing: 'Передача', install: 'Установка', contrib: 'Участие', contribs: 'Участники', faq: 'FAQ', choose: 'Выберите, чем поделиться', hWhy: 'Без лишних действий', hShare: 'Локальная сеть или интернет', hInst: 'Установка', hAct: 'Статистика релизов', hFaq: 'Вопросы' }
+    };
+
+    var EN_ORIGINALS = null;
+    function captureOriginals() {
+      if (EN_ORIGINALS) return;
+      EN_ORIGINALS = {
+        hero: (document.querySelector('.hero .line') || {}).textContent,
+        dl: (document.getElementById('primary-label') || {}).textContent,
+        navDl: (document.querySelector('.nav-dl') || {}).textContent,
+        choose: (document.querySelector('.picker .ph') || {}).textContent,
+        hWhy: (document.querySelector('#why h2') || {}).textContent,
+        hShare: (document.querySelector('#sharing h2') || {}).textContent,
+        hInst: (document.querySelector('#install h2') || {}).textContent,
+        hAct: (document.querySelector('#activity h2') || {}).textContent,
+        hFaq: (document.querySelector('#faq h2') || {}).textContent
+      };
+    }
+
+    function applyBuiltin(lang) {
+      captureOriginals();
+      var t = lang === 'en' ? EN_ORIGINALS : I18N[lang];
+      if (!t) return;
+      var set = function (sel, val) { var el = document.querySelector(sel); if (el && val) el.textContent = val; };
+      set('.hero .line', t.hero);
+      set('#primary-label', t.dl);
+      set('.nav-dl', t.navDl);
+      set('.picker .ph', t.choose);
+      set('#why h2', t.hWhy);
+      set('#sharing h2', t.hShare);
+      set('#install h2', t.hInst);
+      set('#activity h2', t.hAct);
+      set('#faq h2', t.hFaq);
+      var navMap = { '#why': t.why, '#sharing': t.sharing, '#install': t.install, 'contribute.html': t.contrib, 'contributors.html': t.contribs, '#faq': t.faq };
+      if (lang !== 'en') {
+        Object.keys(navMap).forEach(function (href) {
+          var a = document.querySelector('.nav nav a[href="' + href + '"]');
+          if (a && navMap[href]) a.textContent = navMap[href];
+        });
+      }
+      document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      document.documentElement.lang = lang;
+    }
+
     function setOpen(open) {
       list.hidden = !open;
       trigger.setAttribute('aria-expanded', String(open));
@@ -69,8 +124,14 @@
       });
     }
 
+    var savedLang = null;
+    try { savedLang = localStorage.getItem('clipqr-lang'); } catch (e) {}
     var m = document.cookie.match(/(?:^|;\s*)googtrans=\/en\/([^;]+)/);
-    if (m && m[1]) markActive(m[1]);
+    var initLang = savedLang || (m && m[1]) || 'en';
+    if (initLang !== 'en') {
+      markActive(initLang);
+      applyBuiltin(initLang);
+    }
 
     trigger.addEventListener('click', function (e) {
       e.stopPropagation();
@@ -88,17 +149,17 @@
         var lang = btn.dataset.lang;
         markActive(lang);
         setOpen(false);
+        try { localStorage.setItem('clipqr-lang', lang); } catch (e) {}
         setCookie(lang);
+        applyBuiltin(lang);
         if (lang === 'en') {
-          location.reload();
+          if (document.querySelector('.goog-te-combo')) location.reload();
           return;
         }
         var combo = document.querySelector('.goog-te-combo');
         if (combo) {
           combo.value = lang;
           combo.dispatchEvent(new Event('change'));
-        } else {
-          location.reload();
         }
       });
     });
@@ -1090,6 +1151,61 @@
     });
     flagEl.innerHTML = FLAGS.en;
 
+    var I18N = {
+      es: { hero: 'Convierte algo de este equipo en un código QR para tu teléfono.', dl: 'Descargar ClipQR', navDl: 'Descargar', sponsor: 'Patrocinar', why: 'Por qué ClipQR', sharing: 'Compartir', install: 'Instalar', contrib: 'Contribuir', contribs: 'Colaboradores', faq: 'FAQ', choose: 'Elige qué compartir', hWhy: 'Diseñado para evitar fricciones', hShare: 'Red local o internet', hInst: 'Instalar', hAct: 'Actividad de lanzamientos', hFaq: 'Preguntas' },
+      fr: { hero: 'Transformez un élément de cet ordinateur en code QR pour votre téléphone.', dl: 'Télécharger ClipQR', navDl: 'Télécharger', sponsor: 'Soutenir', why: 'Pourquoi ClipQR', sharing: 'Partage', install: 'Installer', contrib: 'Contribuer', contribs: 'Contributeurs', faq: 'FAQ', choose: 'Choisissez quoi partager', hWhy: 'Conçu sans friction', hShare: 'Réseau local ou internet', hInst: 'Installer', hAct: 'Activité des versions', hFaq: 'Questions' },
+      de: { hero: 'Verwandle Inhalte auf diesem Computer in einen QR-Code für dein Smartphone.', dl: 'ClipQR herunterladen', navDl: 'Download', sponsor: 'Sponsern', why: 'Warum ClipQR', sharing: 'Teilen', install: 'Installieren', contrib: 'Mitwirken', contribs: 'Mitwirkende', faq: 'FAQ', choose: 'Auswählen zum Teilen', hWhy: 'Ohne Reibung gebaut', hShare: 'Lokales Netzwerk oder Internet', hInst: 'Installieren', hAct: 'Release-Aktivität', hFaq: 'Fragen' },
+      pt: { hero: 'Transforme algo neste computador em um código QR para o seu celular.', dl: 'Baixar ClipQR', navDl: 'Baixar', sponsor: 'Patrocinar', why: 'Por que ClipQR', sharing: 'Compartilhar', install: 'Instalar', contrib: 'Contribuir', contribs: 'Colaboradores', faq: 'FAQ', choose: 'Escolha o que compartilhar', hWhy: 'Feito para evitar atritos', hShare: 'Rede local ou internet', hInst: 'Instalar', hAct: 'Atividade de lançamentos', hFaq: 'Perguntas' },
+      it: { hero: 'Trasforma qualcosa su questo computer in un codice QR per il tuo telefono.', dl: 'Scarica ClipQR', navDl: 'Scarica', sponsor: 'Sponsorizza', why: 'Perché ClipQR', sharing: 'Condivisione', install: 'Installa', contrib: 'Contribuisci', contribs: 'Contributori', faq: 'FAQ', choose: 'Scegli cosa condividere', hWhy: 'Progettato senza attriti', hShare: 'Rete locale o internet', hInst: 'Installa', hAct: 'Attività delle release', hFaq: 'Domande' },
+      ja: { hero: 'このパソコンの内容をスマホ用のQRコードに変換します。', dl: 'ClipQRをダウンロード', navDl: 'ダウンロード', sponsor: 'スポンサー', why: 'ClipQRの特長', sharing: '共有方法', install: 'インストール', contrib: '貢献する', contribs: '貢献者', faq: 'FAQ', choose: '共有する内容を選択', hWhy: '手間をなくす設計', hShare: 'ローカルまたはインターネット', hInst: 'インストール', hAct: 'リリース状況', hFaq: 'よくある質問' },
+      ko: { hero: '이 컴퓨터의 내용을 휴대폰용 QR 코드로 빠르게 변환하세요.', dl: 'ClipQR 다운로드', navDl: '다운로드', sponsor: '후원', why: 'ClipQR 소개', sharing: '공유 방식', install: '설치', contrib: '기여하기', contribs: '기여자', faq: 'FAQ', choose: '공유할 항목 선택', hWhy: '불편함 없이 간편하게', hShare: '로컬 네트워크 또는 인터넷', hInst: '설치', hAct: '릴리스 활동', hFaq: '자주 묻는 질문' },
+      'zh-CN': { hero: '将电脑上的内容瞬间生成手机可扫描的二维码。', dl: '下载 ClipQR', navDl: '下载', sponsor: '赞助', why: '为什么选 ClipQR', sharing: '分享方式', install: '安装', contrib: '参与贡献', contribs: '贡献者', faq: '常见问题', choose: '选择要分享的内容', hWhy: '告别繁琐步骤', hShare: '局域网或互联网', hInst: '安装', hAct: '发布动态', hFaq: '常见问题' },
+      hi: { hero: 'इस कंप्यूटर की किसी भी चीज़ को अपने फ़ोन के लिए QR कोड में बदलें।', dl: 'ClipQR डाउनलोड करें', navDl: 'डाउनलोड', sponsor: 'स्पॉन्सर', why: 'ClipQR क्यों', sharing: 'शेयरिंग', install: 'इंस्टॉल', contrib: 'योगदान', contribs: 'योगदानकर्ता', faq: 'सवाल-जवाब', choose: 'शेयर करने के लिए चुनें', hWhy: 'बिना किसी झंझट के', hShare: 'लोकल नेटवर्क या इंटरनेट', hInst: 'इंस्टॉल करें', hAct: 'रिलीज़ गतिविधि', hFaq: 'सामान्य प्रश्न' },
+      ar: { hero: 'حوّل أي شيء على هذا الكمبيوتر إلى رمز QR لهاتفك فوراً.', dl: 'تنزيل ClipQR', navDl: 'تنزيل', sponsor: 'رعاية', why: 'لماذا ClipQR', sharing: 'المشاركة', install: 'التثبيت', contrib: 'المساهمة', contribs: 'المساهمون', faq: 'الأسئلة', choose: 'اختر ما تريد مشاركته', hWhy: 'مصمم لتخطي التعقيد', hShare: 'الشبكة المحلية أو الإنترنت', hInst: 'التثبيت', hAct: 'نشاط الإصدارات', hFaq: 'الأسئلة الشائعة' },
+      ru: { hero: 'Превратите любой текст, файл или ссылку с компьютера в QR-код для телефона.', dl: 'Скачать ClipQR', navDl: 'Скачать', sponsor: 'Поддержать', why: 'Почему ClipQR', sharing: 'Передача', install: 'Установка', contrib: 'Участие', contribs: 'Участники', faq: 'FAQ', choose: 'Выберите, чем поделиться', hWhy: 'Без лишних действий', hShare: 'Локальная сеть или интернет', hInst: 'Установка', hAct: 'Статистика релизов', hFaq: 'Вопросы' }
+    };
+
+    var EN_ORIGINALS = null;
+    function captureOriginals() {
+      if (EN_ORIGINALS) return;
+      EN_ORIGINALS = {
+        hero: (document.querySelector('.hero .line') || {}).textContent,
+        dl: (document.getElementById('primary-label') || {}).textContent,
+        navDl: (document.querySelector('.nav-dl') || {}).textContent,
+        choose: (document.querySelector('.picker .ph') || {}).textContent,
+        hWhy: (document.querySelector('#why h2') || {}).textContent,
+        hShare: (document.querySelector('#sharing h2') || {}).textContent,
+        hInst: (document.querySelector('#install h2') || {}).textContent,
+        hAct: (document.querySelector('#activity h2') || {}).textContent,
+        hFaq: (document.querySelector('#faq h2') || {}).textContent
+      };
+    }
+
+    function applyBuiltin(lang) {
+      captureOriginals();
+      var t = lang === 'en' ? EN_ORIGINALS : I18N[lang];
+      if (!t) return;
+      var set = function (sel, val) { var el = document.querySelector(sel); if (el && val) el.textContent = val; };
+      set('.hero .line', t.hero);
+      set('#primary-label', t.dl);
+      set('.nav-dl', t.navDl);
+      set('.picker .ph', t.choose);
+      set('#why h2', t.hWhy);
+      set('#sharing h2', t.hShare);
+      set('#install h2', t.hInst);
+      set('#activity h2', t.hAct);
+      set('#faq h2', t.hFaq);
+      var navMap = { '#why': t.why, '#sharing': t.sharing, '#install': t.install, 'contribute.html': t.contrib, 'contributors.html': t.contribs, '#faq': t.faq };
+      if (lang !== 'en') {
+        Object.keys(navMap).forEach(function (href) {
+          var a = document.querySelector('.nav nav a[href="' + href + '"]');
+          if (a && navMap[href]) a.textContent = navMap[href];
+        });
+      }
+      document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      document.documentElement.lang = lang;
+    }
+
     function setOpen(open) {
       list.hidden = !open;
       trigger.setAttribute('aria-expanded', String(open));
@@ -1114,8 +1230,14 @@
       });
     }
 
+    var savedLang = null;
+    try { savedLang = localStorage.getItem('clipqr-lang'); } catch (e) {}
     var m = document.cookie.match(/(?:^|;\s*)googtrans=\/en\/([^;]+)/);
-    if (m && m[1]) markActive(m[1]);
+    var initLang = savedLang || (m && m[1]) || 'en';
+    if (initLang !== 'en') {
+      markActive(initLang);
+      applyBuiltin(initLang);
+    }
 
     trigger.addEventListener('click', function (e) {
       e.stopPropagation();
@@ -1133,17 +1255,17 @@
         var lang = btn.dataset.lang;
         markActive(lang);
         setOpen(false);
+        try { localStorage.setItem('clipqr-lang', lang); } catch (e) {}
         setCookie(lang);
+        applyBuiltin(lang);
         if (lang === 'en') {
-          location.reload();
+          if (document.querySelector('.goog-te-combo')) location.reload();
           return;
         }
         var combo = document.querySelector('.goog-te-combo');
         if (combo) {
           combo.value = lang;
           combo.dispatchEvent(new Event('change'));
-        } else {
-          location.reload();
         }
       });
     });
