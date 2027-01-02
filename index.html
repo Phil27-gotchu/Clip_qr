@@ -236,6 +236,7 @@
   }
   :root[data-theme="light"] { color-scheme: light; }
   * { box-sizing: border-box; }
+  html, body { overflow-x: clip; }
   html { scroll-behavior: smooth; scroll-padding-top: 64px; }
   body {
     margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 16px;
@@ -556,6 +557,24 @@
     .dark { padding: 28px 20px; }
     .tbl th:nth-child(4), .tbl td:nth-child(4) { display: none; }
   }
+  @media (max-width: 640px) {
+    .nav .wrap { gap: 10px; }
+    .nav-sponsor { display: none; }
+    .nav-dl { padding: 6px 11px; font-size: 12.5px; }
+  }
+  @media (max-width: 480px) {
+    #lang-label { display: none; }
+    .lang-trigger { padding: 0 8px; }
+  }
+  @media (max-width: 767px) {
+    .evidence { padding: 22px 14px; }
+    .panel { width: 100%; max-width: 360px; }
+    .qr-card { width: min(260px, 70vw); height: auto; aspect-ratio: 1 / 1; padding: 12px; }
+    .pbtn { min-height: 44px; font-size: 13.5px; }
+    .dl-cta { width: 100%; justify-content: center; margin: 16px 0 0; }
+    .pick { min-height: 48px; }
+    section.wrap { padding-top: 68px; }
+  }
   @media (max-width: 560px) {
     .hero { padding-top: 32px; }
     .explain { min-height: 0; }
@@ -700,8 +719,8 @@
             </div>
             <p class="cap">https://clip-qr.philippereira2701.workers.dev/</p>
             <div class="pbtns">
-              <span class="pbtn primary"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copy QR code</span>
-              <span class="pbtn"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg>Save PNG</span>
+              <button class="pbtn primary" id="copy-qr-btn" type="button" style="border:0;cursor:pointer;font-family:inherit"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy QR code</span></button>
+              <button class="pbtn" id="save-qr-btn" type="button" style="border:0;cursor:pointer;font-family:inherit"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span>Save PNG</span></button>
             </div>
           </div>
 
@@ -1318,6 +1337,69 @@
     drawer.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', function () { setOpen(false); }); });
     document.addEventListener('click', function (e) { if (!drawer.hidden && !drawer.contains(e.target) && e.target !== btn) setOpen(false); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !drawer.hidden) { setOpen(false); btn.focus(); } });
+  })();
+
+  // Interactive Copy QR and Save PNG buttons inside the preview panel.
+  (function () {
+    var copyBtn = document.getElementById('copy-qr-btn');
+    var saveBtn = document.getElementById('save-qr-btn');
+    var svg = document.querySelector('#screen-clipboard .qr-card svg');
+    if (!svg) return;
+
+    function renderPngBlob(cb) {
+      var xml = new XMLSerializer().serializeToString(svg);
+      var img = new Image();
+      img.onload = function () {
+        var size = 512, pad = 40;
+        var canvas = document.createElement('canvas');
+        canvas.width = size; canvas.height = size;
+        var ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, size, size);
+        ctx.drawImage(img, pad, pad, size - pad * 2, size - pad * 2);
+        canvas.toBlob(cb, 'image/png');
+      };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+    }
+
+    function flash(btn, text) {
+      var span = btn.querySelector('span');
+      var orig = span.textContent;
+      span.textContent = text;
+      setTimeout(function () { span.textContent = orig; }, 1600);
+    }
+
+    if (saveBtn) {
+      saveBtn.addEventListener('click', function () {
+        renderPngBlob(function (blob) {
+          if (!blob) return;
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url; a.download = 'clipqr-qr.png';
+          document.body.appendChild(a); a.click(); a.remove();
+          URL.revokeObjectURL(url);
+          flash(saveBtn, 'Saved!');
+        });
+      });
+    }
+
+    if (copyBtn) {
+      copyBtn.addEventListener('click', function () {
+        renderPngBlob(function (blob) {
+          if (blob && navigator.clipboard && window.ClipboardItem) {
+            navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+              .then(function () { flash(copyBtn, 'Copied!'); })
+              .catch(function () {
+                navigator.clipboard.writeText('https://clip-qr.philippereira2701.workers.dev/')
+                  .then(function () { flash(copyBtn, 'Copied URL!'); }).catch(function () {});
+              });
+          } else if (navigator.clipboard) {
+            navigator.clipboard.writeText('https://clip-qr.philippereira2701.workers.dev/')
+              .then(function () { flash(copyBtn, 'Copied URL!'); }).catch(function () {});
+          }
+        });
+      });
+    }
   })();
 </script>
 </body>
