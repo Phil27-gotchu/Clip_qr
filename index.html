@@ -273,6 +273,21 @@
   .nav-sponsor .heart { color: #db2777; }
   .nav-dl { font-size: 13px; font-weight: 500; background: var(--accent); color: #fff; padding: 7px 15px; border-radius: 8px; }
   .nav-dl:hover { filter: brightness(1.08); }
+  .nav-toggle {
+    display: none; width: 34px; height: 34px; flex: none; border-radius: 8px; place-items: center;
+    border: .5px solid var(--line); background: transparent; color: var(--ink); cursor: pointer;
+  }
+  .nav-toggle:hover { background: var(--hover); }
+  .mobile-nav {
+    position: absolute; top: 100%; left: 0; right: 0; z-index: 45;
+    background: var(--bg); border-bottom: .5px solid var(--line);
+    padding: 10px 22px 16px; display: flex; flex-direction: column; gap: 4px;
+    box-shadow: 0 18px 40px -16px rgba(0, 0, 0, .28);
+  }
+  .mobile-nav a {
+    padding: 9px 10px; border-radius: 8px; font-size: 15px; font-weight: 500; color: var(--ink-2);
+  }
+  .mobile-nav a:hover, .mobile-nav a[aria-current="page"] { background: var(--hover); color: var(--ink); }
   .lang-menu { position: relative; flex: none; }
   .lang-trigger {
     display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px;
@@ -537,6 +552,7 @@
     .facts { justify-self: stretch; grid-template-columns: auto 1fr; }
     .facts dd { text-align: left; }
     .nav nav { display: none; }
+    .nav-toggle { display: grid; }
     .dark { padding: 28px 20px; }
     .tbl th:nth-child(4), .tbl td:nth-child(4) { display: none; }
   }
@@ -598,7 +614,19 @@
       </ul>
     </div>
     <a class="nav-dl" href="#install">Download</a>
+    <button class="nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="Open navigation menu">
+      <svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><line x1="4" x2="20" y1="7" y2="7"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="17" y2="17"/></svg>
+    </button>
   </div>
+  <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile navigation" hidden>
+    <a href="#why">Why ClipQR</a>
+    <a href="#sharing">Sharing</a>
+    <a href="#install">Install</a>
+    <a href="contribute.html">Contribute</a>
+    <a href="contributors.html">Contributors</a>
+    <a href="#faq">FAQ</a>
+    <a href="https://github.com/sponsors/Phil27-gotchu" target="_blank" rel="noopener">Sponsor</a>
+  </nav>
 </header>
 <div id="google_translate_element" aria-hidden="true"></div>
 
@@ -1276,6 +1304,21 @@
     }
   }
 </script>
-<script src="https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit" async></script>
+<script src="https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit" async>
+  (function () {
+    var btn = document.getElementById('nav-toggle');
+    var drawer = document.getElementById('mobile-nav');
+    if (!btn || !drawer) return;
+    function setOpen(open) {
+      drawer.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+      btn.setAttribute('aria-label', open ? 'Close navigation menu' : 'Open navigation menu');
+    }
+    btn.addEventListener('click', function (e) { e.stopPropagation(); setOpen(drawer.hidden); });
+    drawer.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', function () { setOpen(false); }); });
+    document.addEventListener('click', function (e) { if (!drawer.hidden && !drawer.contains(e.target) && e.target !== btn) setOpen(false); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !drawer.hidden) { setOpen(false); btn.focus(); } });
+  })();
+</script>
 </body>
 </html>
