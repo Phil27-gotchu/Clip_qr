@@ -4,9 +4,9 @@
 
 ## Site Pages
 
-- [Home](https://phil27-gotchu.github.io/clip_qr/): Interactive preview, sharing comparison, downloads, live release stats, and FAQ.
-- [Contribute](https://phil27-gotchu.github.io/clip_qr/contribute.html): Development workflow, local build/test commands, and pull request guide.
-- [Contributors](https://phil27-gotchu.github.io/clip_qr/contributors.html): Project maintainer and code contributors.
+- [Home](https://phil27-gotchu.github.io/Clip_qr/): Interactive preview, sharing comparison, downloads, live release stats, and FAQ.
+- [Contribute](https://phil27-gotchu.github.io/Clip_qr/contribute.html): Development workflow, local build/test commands, and pull request guide.
+- [Contributors](https://phil27-gotchu.github.io/Clip_qr/contributors.html): Project maintainer and code contributors.
 
 ## Repository & Releases
 

@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://phil27-gotchu.github.io/clip_qr/sitemap.xml
+Sitemap: https://phil27-gotchu.github.io/Clip_qr/sitemap.xml
