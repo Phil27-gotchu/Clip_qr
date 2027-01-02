@@ -128,3 +128,30 @@ jobs:
               if ($LASTEXITCODE) { throw "Failed to publish Windows assets to $tag." }
             }
           }
+      - name: Update Scoop bucket
+        if: env.TAP_PUSH_TOKEN != ''
+        shell: pwsh
+        env:
+          TAP_PUSH_TOKEN: ${{ secrets.TAP_PUSH_TOKEN }}
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          $version = $env:VERSION
+          $zip = "dist/ClipQR-Portable-$version-x64.zip"
+          $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          git clone "https://x-access-token:$($env:TAP_PUSH_TOKEN)@github.com/Phil27-gotchu/scoop-clipqr.git" "$env:TEMP\scoop-clipqr"
+          Set-Location "$env:TEMP\scoop-clipqr"
+          $manifestPath = "bucket/clipqr.json"
+          $json = Get-Content $manifestPath -Raw | ConvertFrom-Json
+          $json.version = $version
+          $json.architecture.'64bit'.url = "https://github.com/Phil27-gotchu/clip_qr/releases/download/v$version/ClipQR-Portable-$version-x64.zip"
+          $json.architecture.'64bit'.hash = $sha
+          $json | ConvertTo-Json -Depth 10 | Set-Content $manifestPath -Encoding utf8
+          git diff --quiet $manifestPath
+          if ($LASTEXITCODE -ne 0) {
+            git config user.name "Phil27-gotchu"
+            git config user.email "philippereira2701@gmail.com"
+            git add $manifestPath
+            git commit -m "Update clipqr to v$version"
+            git push origin main
+            if ($LASTEXITCODE) { throw "Failed to push Scoop bucket update." }
+          }

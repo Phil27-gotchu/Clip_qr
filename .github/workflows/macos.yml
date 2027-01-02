@@ -94,3 +94,28 @@ jobs:
           elif ! gh release create "$tag" "$dmg" --repo "$repo" --target "$GITHUB_SHA" --title "ClipQR $tag" --generate-notes; then
             gh release upload "$tag" "$dmg" --repo "$repo" --clobber
           fi
+      - name: Update Homebrew Cask tap
+        if: env.TAP_PUSH_TOKEN != ''
+        env:
+          TAP_PUSH_TOKEN: ${{ secrets.TAP_PUSH_TOKEN }}
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          sha="$(shasum -a 256 "dist/ClipQR-${VERSION}-arm64.dmg" | awk '{print $1}')"
+          git clone "https://x-access-token:${TAP_PUSH_TOKEN}@github.com/Phil27-gotchu/homebrew-clipqr.git" /tmp/homebrew-clipqr
+          cd /tmp/homebrew-clipqr
+          python3 - "$VERSION" "$sha" <<'PY'
+          import pathlib, re, sys
+          version, sha = sys.argv[1], sys.argv[2]
+          p = pathlib.Path("Casks/clipqr.rb")
+          text = p.read_text(encoding="utf-8")
+          text = re.sub(r'version "[^"]+"', f'version "{version}"', text, count=1)
+          text = re.sub(r'sha256 "[^"]+"', f'sha256 "{sha}"', text, count=1)
+          p.write_text(text, encoding="utf-8")
+          PY
+          if ! git diff --quiet Casks/clipqr.rb; then
+            git config user.name "Phil27-gotchu"
+            git config user.email "philippereira2701@gmail.com"
+            git add Casks/clipqr.rb
+            git commit -m "Update clipqr cask to v${VERSION}"
+            git push origin main
+          fi
